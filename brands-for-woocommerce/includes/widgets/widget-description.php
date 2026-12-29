@@ -179,9 +179,9 @@ class BeRocket_product_brand_description_Widget extends BeRocket_Base_Product_Li
                         }
                     }
                 }
-            } else {
-                $term = get_term_by( 'slug', get_query_var( 'term' ), BeRocket_product_brand::$taxonomy_name );
-                if( ! empty($term) && ! is_wp_error($term) ) {
+            } elseif ( is_tax( BeRocket_product_brand::$taxonomy_name ) ) {
+                $term = get_queried_object();
+                if ( $term instanceof WP_Term ) {
                     $terms[$term->term_id] = $term;
                 }
             }

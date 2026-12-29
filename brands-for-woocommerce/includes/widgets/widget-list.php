@@ -111,7 +111,7 @@ if ( ! class_exists( 'BeRocket_product_brand_widget' ) ) {
 
 		protected function filter_for_category( $category, $ordered_terms ) {
 			foreach ( $ordered_terms as $index => $term ) {
-				if ( strpos( $term->category, $category ) === false ) {
+				if ( strpos( (string) $term->category, $category ) === false ) {
 					unset( $ordered_terms[ $index ] );
 				}
 			}

@@ -42,6 +42,9 @@ if ( ! class_exists('BeRocket_custom_post_enable_disable_addon_class') ) {
             return $actions;
         }
         public function change_post_isdisabled($post_id, $doaction) {
+            if( get_post_type($post_id) !== $this->post_name ) {
+                return false;
+            }
             $ischanged = false;
             if( $doaction == 'enable' && has_term('isdisabled', 'berocket_taxonomy_data', $post_id) ) {
                 wp_remove_object_terms($post_id, 'isdisabled', 'berocket_taxonomy_data');
@@ -110,7 +113,7 @@ if ( ! class_exists('BeRocket_custom_post_enable_disable_addon_class') ) {
             if( $current_url == $sendback ) {
                 $sendback = admin_url('edit.php?post_type=' . $this->post_name);
             }
-            wp_redirect( $sendback );
+            wp_safe_redirect( $sendback );
             exit();
         }
         public function disable_post_class($classes, $class, $post_id) {

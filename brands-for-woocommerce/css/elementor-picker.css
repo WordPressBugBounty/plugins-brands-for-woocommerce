@@ -1,0 +1,11 @@
+/* Select2 measures the search field before the Elementor panel is visible. */
+.elementor-control-type-br_brand_picker .select2-search--inline:only-child {
+    width: 100%;
+}
+.elementor-control-type-br_brand_picker .select2-search--inline:only-child .select2-search__field {
+    min-width: 100%;
+}
+.elementor-control-type-br_brand_picker .select2-search__field {
+    min-width: 2em;
+    max-width: 100%;
+}

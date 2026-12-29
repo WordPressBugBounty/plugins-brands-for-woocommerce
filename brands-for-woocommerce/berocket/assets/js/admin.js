@@ -56,22 +56,37 @@ var br_something_changed = false;
             setTimeout( function(){$get.remove();}, 200 );
         }
 
+        $('.br-settings-v2-preview-control').each(function() {
+            $(this).closest('.br-settings-v2').find('.br-settings-v2-tab-title #brfr_ee_hide_locked_features').appendTo(this);
+        });
+
         $('.br_framework_settings ul.side a').click(function(event) {
             var block = $(this).data('block');
             if( block != 'redirect_link' ) {
                 event.preventDefault();
                 $(this).trigger('brlinktab_open');
-                $('.br_framework_settings ul.side a.active').removeClass('active');
-                $('.nav-block-active').removeClass('nav-block-active');
+                var $screen = $(this).closest('.br-settings-v2');
+                var $scope = $screen.length ? $screen : $(document);
+                var $previousTab = $scope.find($screen.length ? 'ul.side a.active' : '.br_framework_settings ul.side a.active');
+                $previousTab.removeClass('active');
+                $scope.find('.nav-block-active').removeClass('nav-block-active');
                 $(this).addClass('active');
-                $('.'+$(this).data('block')+'-block').addClass('nav-block-active');
-                $ee_hide_premium = $('body.berocket_settings_page #brfr_ee_hide_locked_features').length?
-                    $('#brfr_ee_hide_locked_features').prop('outerHTML')
-                    : '';
-                $('.br_framework_settings .content .title').html( $(this).html()+$ee_hide_premium);
+                $scope.find('.' + $(this).data('block') + '-block').addClass('nav-block-active');
+                if ($screen.length) {
+                    $previousTab.removeAttr('aria-current');
+                    $(this).attr('aria-current', 'page');
+                    var $title = $screen.find('.br-settings-v2-tab-title');
+                    var $previewControl = $title.children('#brfr_ee_hide_locked_features').detach();
+                    $title.empty().append($(this).contents().clone(), $previewControl);
+                } else {
+                    $ee_hide_premium = $('body.berocket_settings_page #brfr_ee_hide_locked_features').length?
+                        $('#brfr_ee_hide_locked_features').prop('outerHTML')
+                        : '';
+                    $('.br_framework_settings .content .title').html( $(this).html()+$ee_hide_premium);
+                }
                 window.history.replaceState(null, null, $(this).attr('href'));
                 $(this).trigger('brlinktab_opened');
-                $('.'+$(this).data('block')+'-block').trigger('brtab_opened');
+                $scope.find('.' + $(this).data('block') + '-block').trigger('brtab_opened');
             }
             berocket_save_button_side();
         });
@@ -80,8 +95,11 @@ var br_something_changed = false;
             if (event.ctrlKey || event.metaKey) {
                 switch (String.fromCharCode(event.which).toLowerCase()) {
                 case 's':
-                    event.preventDefault();
-                    $('.br_framework_submit_form').submit();
+                    var $settingsForm = $('.br_framework_submit_form');
+                    if ($settingsForm.length) {
+                        event.preventDefault();
+                        $settingsForm.submit();
+                    }
                     break;
                 }
             }
@@ -330,7 +348,8 @@ var br_something_changed = false;
                         is_berocket:true
                     };
                     stop_search();
-                    $search_box.find('.berocket_product_search').append($('<span class="berocket_loads"><i class="fa fa-spinner fa-spin"></i></span>'));
+                    var $loader = $('<span class="berocket_loads" aria-hidden="true"><i class="fa fa-spinner fa-spin"></i></span>');
+                    $search_block.closest('.berocket_product_search').append($loader);
                     ajax_request = $.get(ajaxurl, data, function (data) {
                         $current_search = $search_box;
                             var count = 0;
@@ -355,8 +374,9 @@ var br_something_changed = false;
                                     $('.berocket_search_result').css('left', $search_box.offset().left);
                                 }
                             }
-                            $('.berocket_product_search .berocket_loads').remove();
-                        }, 'json');
+                        }, 'json').always(function () {
+                            $loader.remove();
+                        });
                 } else {
                     stop_search();
                 }
@@ -666,7 +686,7 @@ jQuery(document).on('change', '.br_cond_type', function(event) {
     html_need = html_need.replace(/%current_id%/g, current_id);
     html_need = html_need.replace(/%name%/g, condition_name);
     html_need = html_need.replace(/data-name=/g, 'name=');
-    $parent.find('.br_current_cond').html(html_need);
+    $parent.find('.br_current_cond, .br-settings-v2-condition-fields').html(html_need);
 });
 jQuery(document).on('click', '.berocket_add_condition', function() {
     var id = jQuery(this).parents('.br_html_condition');

@@ -389,13 +389,12 @@ class BeRocket_brands_show_brands_class {
         }
         $post_id = get_the_ID();
         $terms = get_the_terms( $post_id, BeRocket_product_brand::$taxonomy_name );
-        if( empty($terms) ) {
-            return;
+        if ( empty( $terms ) || is_wp_error( $terms ) ) {
+            return '';
         }
-        if( empty( $terms ) || !is_array( $terms ) ) echo '';
         $html = '';
         foreach ( $terms as $term ) {
-            $image_url  = get_term_meta( $term->term_id, 'brand_image_url', true );
+            $image_url  = BeRocket_product_brand::thumbnail_url( $term->term_id );
             $tooltip = BeRocket_product_brand::get_tooltip( $term->term_id );
 
             $align = '';
@@ -484,7 +483,7 @@ class BeRocket_brands_show_brands_class {
 
         $term_ids = wp_get_post_terms( $product->get_id(), BeRocket_product_brand::$taxonomy_name, array('fields' => 'ids') );
 
-        if ( empty( $term_ids ) ) return;
+        if ( empty( $term_ids ) || is_wp_error( $term_ids ) ) return;
 
         echo get_the_term_list( $product->get_id(), BeRocket_product_brand::$taxonomy_name, 
             '<span class="posted_in">' . _n( 'Brand:', 'Brands:', count( $term_ids ), 'brands-for-woocommerce' ) . ' ', ', ', '</span>' );

@@ -94,7 +94,6 @@ if ( ! class_exists( 'BeRocket_alphabet_brand_widget' ) ) {
             $sorted_id = array();
             foreach ( $terms as $index => $term ) {
                 if ( !empty( $term->parent ) && $term->parent != 0 ) continue;
-                $terms[$index] = $this->add_attributes( $term );
 
                 $keys = $this->$function( $term );
                 foreach ( $keys as $key ) {
@@ -108,7 +107,7 @@ if ( ! class_exists( 'BeRocket_alphabet_brand_widget' ) ) {
 
         protected function filter_for_category( $category, $ordered_terms ) {
             foreach ( $ordered_terms['all_terms'] as $index => $term ) {
-                if ( strpos( $term->category, $category ) === false ) {
+                if ( strpos( (string) $term->category, $category ) === false ) {
                     unset( $ordered_terms['all_terms'][$index] );
                     foreach ( $ordered_terms['sorted_id'] as $key => $grouped_terms ) {
                         if ( isset( $grouped_terms[$index] ) ) {

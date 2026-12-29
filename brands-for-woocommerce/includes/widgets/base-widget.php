@@ -28,7 +28,7 @@ class BeRocket_Brand_Base_Widget extends WP_Widget {
         $instance['cache_key'] = substr( $cache_key, 0, 120 );
         // The public key is part of DOM classes and pagination URLs, so preserve
         // its historical contract. Use a non-user-controllable key for storage.
-        $instance['cache_storage_key'] = 'br_brands_widget_' . hash( 'sha256', $instance['cache_key'] );
+        $instance['cache_storage_key'] = 'br_brands_widget_' . hash( 'sha256', BeRocket_product_brand::$taxonomy_name . ':' . $instance['cache_key'] );
         return $instance;
     }
 

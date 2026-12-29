@@ -6,6 +6,29 @@ final class DataStore {
 	public const LOADED_AT_OPTION = 'berocket_engagement_engine_load_data_time';
 	public const MAX_AGE          = 86400;
 
+	public static function disable_autoload(): void {
+		if ( ! isset( wp_load_alloptions()[ self::DATA_OPTION ] ) ) {
+			return;
+		}
+
+		if ( function_exists( 'wp_set_option_autoload' ) ) {
+			wp_set_option_autoload( self::DATA_OPTION, false );
+			return;
+		}
+
+		// WordPress 6.3 has no API for changing autoload without rewriting the value.
+		global $wpdb;
+		$updated = $wpdb->update(
+			$wpdb->options,
+			array( 'autoload' => 'no' ),
+			array( 'option_name' => self::DATA_OPTION, 'autoload' => 'yes' )
+		);
+		if ( false !== $updated ) {
+			wp_cache_delete( self::DATA_OPTION, 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
+		}
+	}
+
 	/**
 	 * @param mixed $loaded_at Stored engagement refresh timestamp.
 	 */

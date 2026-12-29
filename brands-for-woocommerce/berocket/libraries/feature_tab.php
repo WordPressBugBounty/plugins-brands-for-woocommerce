@@ -15,7 +15,7 @@ if( ! class_exists('BeRocket_framework_feature_tab') ) {
             } else {
                 $this->FILE = $info['plugin_dir'] . "/templates/features.php";
             }
-            if( file_exists($this->FILE) ) {
+            if ( berocket_has_premium( $info ) && file_exists( $this->FILE ) ) {
                 add_action( 'admin_menu', array( $this, 'admin_menu' ) );
                 add_filter ( 'BeRocket_updater_menu_order_custom_post', array($this, 'menu_order_custom_post'), 5 );
             }

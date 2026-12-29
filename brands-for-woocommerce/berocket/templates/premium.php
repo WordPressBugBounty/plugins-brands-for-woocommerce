@@ -1,4 +1,13 @@
 <?php
+
+if ( ! empty( $this->cc->values['show_plugin_recommendations'] ) ) {
+    if ( empty( $is_settings_v2 ) && isset( $this->plugin_version_capability ) && $this->plugin_version_capability <= 5 ) {
+        echo apply_filters( 'berocket_rate_plugin_window', '', br_get_value_from_array( $this->cc->info, 'id' ) );
+    }
+    require __DIR__ . '/plugin-recommendations.php';
+    return;
+}
+
 $feature_list = ( empty($this->cc->feature_list) ? null : $this->cc->feature_list );
 
 $banner = [ "buy_now"           => __( 'BUY NOW', 'BeRocket_domain' ),
@@ -14,7 +23,7 @@ $meta_data = 'utm_source=plugin&utm_medium=settings&utm_campaign=upgrade&utm_con
              '&utm_term='.($this->info['plugin_sku'] ?? $this->info['plugin_name']);
 
 $dplugin_link = '';
-if ( ! empty( $this->cc->values['premium_slug'] ) ) {
+if ( berocket_has_premium( $this->cc->info ) && ! empty( $this->cc->values['premium_slug'] ) ) {
     $dplugin_link = 'https://berocket.com/' . $this->cc->values['premium_slug'] . '?' . $meta_data;
     $plugin_data = berocket_admin_notices_rate_stars::get_plugin_data($this->info['id']);
     if( $plugin_data != FALSE ) {
@@ -24,8 +33,13 @@ if ( ! empty( $this->cc->values['premium_slug'] ) ) {
 }
 $dplugin_lic = br_get_value_from_array($this->cc->info, 'lic_id');
 if ( isset($this->plugin_version_capability) && $this->plugin_version_capability <= 5 ) {
-    echo apply_filters('berocket_rate_plugin_window', '', br_get_value_from_array($this->cc->info, 'id'));
-    if ( ! empty( $dplugin_link ) && ! empty( $feature_list ) && count( $feature_list ) > 0 ) { ?>
+    if ( empty( $is_settings_v2 ) ) {
+        echo apply_filters( 'berocket_rate_plugin_window', '', br_get_value_from_array( $this->cc->info, 'id' ) );
+    }
+    if ( ! empty( $dplugin_link ) && ! empty( $feature_list ) && count( $feature_list ) > 0 ) {
+        if ( ! empty( $is_settings_v2 ) ) {
+            include __DIR__ . '/settings/v2/premium.php';
+        } else { ?>
         <div class="paid_features">
             <?php
             $feature_text = '';
@@ -67,6 +81,10 @@ if ( isset($this->plugin_version_capability) && $this->plugin_version_capability
             ?>
         </div>
         <?php
+        }
+    }
+    if ( ! empty( $is_settings_v2 ) ) {
+        return;
     }
     echo apply_filters('berocket_related_plugins_window', '', br_get_value_from_array($this->cc->info, 'id'), $this);
     echo apply_filters('berocket_feature_request_window', '', br_get_value_from_array($this->cc->info, 'id'), $this);

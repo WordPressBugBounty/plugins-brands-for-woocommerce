@@ -4,8 +4,8 @@ Contributors: dholovnia, berocket
 Donate link: https://berocket.com/?utm_source=wordpress_org&utm_medium=donate&utm_campaign=product_brand
 Tags: brands, woocommerce, product brands, taxonomy, widget
 Requires at least: 5.0
-Tested up to: 7.1.4
-Stable tag: 3.10
+Tested up to: 7.2
+Stable tag: 3.11
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -105,6 +105,14 @@ If none of the previous listed actions helps you to solve the problem, then, sub
 ---
 
 == Changelog ==
+
+= 3.11 =
+* Feature - Use WooCommerce brands or the BeRocket taxonomy and preview a one-way sync of brand details and product assignments.
+* Feature - Add native brand widgets for Elementor and blocks for the WordPress editor.
+* Fix - Keep non-product elements out of the brand product slider.
+* Enhancement - Reorganize brand settings and the All Brands link in the new BeRocket settings interface.
+* Security - Check permissions for settings transfers and validate imported data before applying changes.
+* Fix - Preserve encoded URLs when replacing links during settings import.
 
 = 3.10 =
 * Feature - Added an optional grayscale brand logo preset that restores original colors on hover or keyboard focus.

@@ -71,6 +71,15 @@ if( ! function_exists( 'br_wc_get_product_attr' ) ){
     }
 }
 
+if ( ! function_exists( 'berocket_has_premium' ) ) {
+    /**
+     * Product metadata only. Older plugins without the flag keep their existing UI.
+     */
+    function berocket_has_premium( $info, $legacy_default = true ) {
+        return $info['has_premium'] ?? $legacy_default;
+    }
+}
+
 if( ! function_exists( 'br_is_plugin_active' ) ) {
     /**
      * Public function to add to plugin settings buttons to upload or select icons
@@ -526,8 +535,52 @@ if( ! function_exists( 'berocket_check_array_same' ) ) {
         return $same;
     }
 }
+if( ! function_exists( 'berocket_sanitize_setting_url' ) ) {
+    function berocket_sanitize_setting_url( $value ) {
+        if ( ! is_string( $value ) ) {
+            return '';
+        }
+
+        $value = trim( wp_check_invalid_utf8( $value ), ' ' );
+        if ( $value === '' || preg_match( '~[\x00-\x1f\x7f<>\\\\]~', $value ) ) {
+            return '';
+        }
+
+        $absolute = preg_match( '~\Ahttps?://~i', $value );
+        $value = strtr( $value, array( '"' => '%22', "'" => '%27' ) );
+        // A temporary slash prevents WordPress from adding a host to a relative reference.
+        $needs_prefix = ! $absolute && strpos( $value, '/' ) !== 0;
+        $url = esc_url_raw( $needs_prefix ? '/' . $value : $value, array( 'http', 'https' ) );
+        if ( $needs_prefix ) {
+            $url = substr( $url, 1 );
+        }
+
+        // HTML parsers also accept numeric references without a trailing semicolon.
+        $browser_url = preg_replace( '/(&#(?:x[0-9a-f]+|[0-9]+));?/i', '$1;', $url );
+        $browser_url = html_entity_decode( wp_kses_normalize_entities( $browser_url ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+        if ( preg_match( '~[\x00-\x20\x7f<>\\\\]~', $browser_url )
+            || ( ! $absolute && preg_match( '~\A[^/?#]*:~', $browser_url ) ) ) {
+            return '';
+        }
+
+        if ( ( $absolute || strpos( $browser_url, '//' ) === 0 ) && ! wp_parse_url( $browser_url, PHP_URL_HOST ) ) {
+            return '';
+        }
+
+        return $url;
+    }
+}
 if( ! function_exists( 'berocket_sanitize_array' ) ){
     function berocket_sanitize_array( $array, $option_name = array(), $previous_settings = array() ) {
+        $is_url = ! empty( $option_name ) && apply_filters(
+            'berocket_sanitize_array_is_url',
+            $option_name === array( 'br_filters_group', 'search_box_url' ),
+            $option_name
+        );
+        if ( $is_url && ! is_string( $array ) ) {
+            $array = '';
+        }
+
         if ( is_object( $array ) ) $array = (array) $array; // wp_check_invalid_utf8 is not working with objects
 
         if ( is_array( $array ) ) {
@@ -546,8 +599,17 @@ if( ! function_exists( 'berocket_sanitize_array' ) ){
         } else {
             $filtered = apply_filters('berocket_sanitize_array_predefine', null, $array, $option_name, $previous_settings);
             if( $filtered === null ) {
+                if ( $is_url ) {
+                    return berocket_sanitize_setting_url( $array );
+                }
+
                 $filtered = wp_check_invalid_utf8( $array );
-                
+                $preserve_encoding = apply_filters('berocket_sanitize_array_preserve_percent_encoding', false);
+                if( $preserve_encoding && preg_match('#\Ahttps?://[^\s<>"]+\z#i', $filtered) ) {
+                    // Treat a complete URL as a URL so KSES cannot escape its query separators.
+                    return esc_url_raw($filtered, array('http', 'https'));
+                }
+
                 if( apply_filters('berocket_sanitize_array_kses', true, $array, $option_name, $previous_settings) ) {
                     $allowed_html       = wp_kses_allowed_html();
                     $allowed_html['br'] = array();
@@ -576,19 +638,21 @@ if( ! function_exists( 'berocket_sanitize_array' ) ){
                 $filtered = preg_replace('#(<[^>]+?)style[\x00-\x20]*=[\x00-\x20]*[`\'"]*.*?s[\x00-\x20]*c[\x00-\x20]*r[\x00-\x20]*i[\x00-\x20]*p[\x00-\x20]*t[\x00-\x20]*:*[^>]*+>#iu', '$1>', $filtered);
 
                 // Remove namespaced elements (we do not need them)
-                $data = preg_replace('#</*\w+:\w[^>]*+>#i', '', $filtered);
+                $filtered = preg_replace('#</*\w+:\w[^>]*+>#i', '', $filtered);
 
                 $filtered = str_replace('fromCharCode', '', $filtered);
 
-                $found = false;
-                while ( preg_match('/%[a-f0-9]{2}/i', $filtered, $match) ) {
-                    $filtered = str_replace($match[0], '', $filtered);
-                    $found = true;
-                }
+                if( ! $preserve_encoding ) {
+                    $found = false;
+                    while ( preg_match('/%[a-f0-9]{2}/i', $filtered, $match) ) {
+                        $filtered = str_replace($match[0], '', $filtered);
+                        $found = true;
+                    }
 
-                if ( $found ) {
-                    // Strip out the whitespace that may now exist after removing the octets.
-                    $filtered = preg_replace('/ +/', ' ', $filtered);
+                    if ( $found ) {
+                        // Strip out the whitespace that may now exist after removing the octets.
+                        $filtered = preg_replace('/ +/', ' ', $filtered);
+                    }
                 }
             }
             $array = $filtered;

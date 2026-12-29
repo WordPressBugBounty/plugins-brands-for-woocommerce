@@ -20,14 +20,14 @@ if ( ! class_exists('BeRocket_framework_template_lib') ) {
 
             add_filter( 'berocket_templates_info_' . $this->plugin_name, array( $this, 'template_info' ) );
 
-            if ( $this->template_file == $active_templates ) {
+            if ( is_string($active_templates) && str_replace('\\', '/', $this->template_file) === str_replace('\\', '/', $active_templates) ) {
                 add_filter( 'berocket_selected_templates_info_' . $this->plugin_name, array( $this, 'template_info' ) );
                 add_action( 'berocket_init_template_' . $this->plugin_name, array( $this, 'check_active' ) );
             }
         }
 
         function check_active( $template_activate ) {
-            if ( $template_activate == $this->template_file ) {
+            if ( is_string($template_activate) && str_replace('\\', '/', $template_activate) === str_replace('\\', '/', $this->template_file) ) {
                 $this->init_active();
             }
         }

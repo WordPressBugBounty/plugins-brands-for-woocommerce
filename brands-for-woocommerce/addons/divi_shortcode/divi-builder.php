@@ -1,7 +1,7 @@
 <?php
 
 class brbrand_deprecated_shortcodes_divi_addon {
-    public static $settings_name = 'br-product_brand-options', $taxonomy_name = 'berocket_brand';
+    public static $settings_name = 'br-product_brand-options';
     private $cache_key = 'br_brands_cache_', $cache_time = 60*60*24, $cache_list = 'br_brands_cache_list';
     function __construct() {
         add_shortcode( 'brands_product_thumbnail', array( $this, 'brands_product_thumbnail' ) );
@@ -118,15 +118,15 @@ class brbrand_deprecated_shortcodes_divi_addon {
                 return;
             }
         }
-        $terms = get_the_terms( $atts['post_id'], self::$taxonomy_name );
+        $terms = get_the_terms( $atts['post_id'], BeRocket_product_brand::$taxonomy_name );
         if( empty($terms) ) {
             return;
         }
         if( ! empty($terms) && is_array($terms) ) {
             foreach($terms as $term) {
-                $image 	= get_term_meta( $term->term_id, 'brand_image_url', true );
+                $image 	= BeRocket_product_brand::thumbnail_url( $term->term_id );
                 if( ! empty($atts['url']) ) {
-                    $term_link = get_term_link( (int) $term->term_id, self::$taxonomy_name );
+                    $term_link = get_term_link( (int) $term->term_id, BeRocket_product_brand::$taxonomy_name );
                     if ( ! is_wp_error( $term_link ) ) {
                         echo '<a href="' . esc_url( $term_link ) . '">';
                     } else {

@@ -279,7 +279,8 @@ function brfr_product_loop( $products, $atts ) {
             <div class='woocommerce br-brands-product-list columns-$columns $slider_class $hide_brands'{$slider_data}>";
 
     if ( ! empty( $atts['hide_labels'] ) ) {
-        add_filter('berocket_apl_set_label_prevent', function () { return true; });
+        $hide_labels = static function () { return true; };
+        add_filter( 'berocket_apl_set_label_prevent', $hide_labels );
     }
     if ( empty( $atts['slider'] ) && empty( $atts['hide_pagination'] ) ) {
         echo '<nav class="woocommerce-pagination">' . paginate_links(
@@ -313,7 +314,7 @@ function brfr_product_loop( $products, $atts ) {
     $post = $_post;
 
     if ( ! empty( $atts['hide_labels'] ) ) {
-        remove_filter('berocket_apl_set_label_prevent', function () { return true; });
+        remove_filter( 'berocket_apl_set_label_prevent', $hide_labels );
     }
 
     echo "</div></div>";

@@ -55,10 +55,22 @@
     display: none !important;
 }
 
-/*.br_brand_number {
-    height: 30px;
-    width: 65px;
-}*/
+.br_brand_number {
+    width: 60px;
+}
+
+.br-settings-v2 .product_brand_submit_form .br_nowrap_label .br_field,
+.br-settings-v2 .product_brand_submit_form .br_nowrap_label .br_field .br_field_settlabel_checkbox {
+    align-items: center;
+}
+
+.br-settings-v2 .product_brand_submit_form :is(.br_nowrap_label, .br_use_cache) .br_field .br_field_settlabel_checkbox input {
+    margin: 0;
+}
+
+.br-settings-v2 .product_brand_submit_form .br_nowrap_label .br_field select {
+    width: auto;
+}
 
 .br_brand_widget_oprions p.br_brands_order,
 .br_brand_widget_oprions p.br_brands_orderby,
@@ -245,25 +257,43 @@
     border: 1px solid #CCC;
 }
 
-.taxonomy-berocket_brand #brand_description {
+.br-brands-term-list #brand_description {
     width: 30%;
 }
 
-.taxonomy-berocket_brand th.column-brand_thumbnail {
+.br-brands-term-list th.column-brand_thumbnail {
     width: 72px;
 }
 
-.taxonomy-berocket_brand .column-brand_thumbnail img {
+.br-brands-term-list .column-brand_thumbnail img {
     object-fit: contain;
     vertical-align: middle;
 }
 
-.taxonomy-berocket_brand .column-order {
+.br-brands-term-list .column-order {
     width: 160px;
 }
 
-.taxonomy-berocket_brand .column-slug {
+.br-brands-term-list.br-settings-v2-post-list .column-order {
+    width: 150px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+@media (min-width: 1100px) {
+    .br-brands-term-list.br-settings-v2-post-list .column-name {
+        width: 125px;
+    }
+}
+
+.br-brands-term-list .column-slug {
     width: auto;
+}
+
+@media (min-width: 783px) {
+    .br-brands-term-list.taxonomy-product_brand .wp-list-table .column-slug {
+        width: 14%;
+    }
 }
 
 .berocket_brand_sortable_tax {
@@ -271,19 +301,19 @@
     align-items: center;
 }
 
-.taxonomy-berocket_brand .berocket_tax_set_new_sortable_input input {
+.br-brands-term-list:not(.br-settings-v2-post-list) .berocket_tax_set_new_sortable_input input {
     padding-right: 4px;
     width: 50px;
     min-height: 30px;
     margin: 0;
 }
 
-.taxonomy-berocket_brand  .berocket_tax_set_new_sortable .fa {
+.br-brands-term-list:not(.br-settings-v2-post-list)  .berocket_tax_set_new_sortable .fa {
     width: 20px;
     text-align: center;
     font-weight: 900;
 }
-.taxonomy-berocket_brand .column-order .berocket_tax_set_new_sortable_input {
+.br-brands-term-list:not(.br-settings-v2-post-list) .column-order .berocket_tax_set_new_sortable_input {
     display: inline-block;
     position: relative;
     height: 30px;
@@ -291,16 +321,24 @@
     flex-shrink: 0;
 }
 
-.taxonomy-berocket_brand .striped > tbody .br-sortable-placeholder {
+.br-brands-term-list:not(.br-settings-v2-post-list) .striped > tbody .br-sortable-placeholder {
     background: #fff;
 }
 
-.taxonomy-berocket_brand .striped > tbody .brand-sortable-placeholder {
+.br-brands-term-list .striped > tbody .brand-sortable-placeholder {
     height: 40px;
     background-color: #d6d7d7;
 }
 
-.taxonomy-berocket_brand .column-order .berocket_tax_set_new_sortable_input .br_brand_order_wait {
+.br-brands-term-list.br-settings-v2-post-list .berocket_tax_set_new_sortable_input {
+    position: relative;
+}
+
+.br-brands-term-list.br-settings-v2-post-list .striped > tbody .brand-sortable-placeholder {
+    background: var(--br-tint);
+}
+
+.br-brands-term-list .column-order .berocket_tax_set_new_sortable_input .br_brand_order_wait {
     background: rgba(255, 255, 255, 0.5);
     bottom: 0;
     color: #777;
@@ -313,7 +351,7 @@
     top: 0;
 }
 
-.taxonomy-berocket_brand .column-order .berocket_tax_set_new_sortable_input .fa {
+.br-brands-term-list:not(.br-settings-v2-post-list) .column-order .berocket_tax_set_new_sortable_input .fa {
     position: absolute;
     right: 0;
     height: 100%;
@@ -331,76 +369,113 @@
     font-weight: 900;
 }
 
-.br_toggleswitch {
-  position: relative;
-  display: inline-block;
-  width: 60px;
-  height: 34px;
-}
-
-.br_toggleswitch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.br_toggleswitch_slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: #2196F3;
-  -webkit-transition: .4s;
-  transition: .4s;
-  border-radius: 34px;
-}
-
-.br_toggleswitch_slider:before {
-  position: absolute;
-  content: "";
-  height: 26px;
-  width: 26px;
-  left: 4px;
-  bottom: 4px;
-  background-color: white;
-  -webkit-transition: .4s;
-  transition: .4s;
-  border-radius: 50%;
-}
-
-input:checked + .br_toggleswitch_slider {
-  background-color: #2196F3;
-}
-
-input:focus + .br_toggleswitch_slider {
-  box-shadow: 0 0 1px #2196F3;
-}
-
-input:checked + .br_toggleswitch_slider:before {
-  -webkit-transform: translateX(26px);
-  -ms-transform: translateX(26px);
-  transform: translateX(26px);
-}
-
-.br_toggleswitch_slider_container {
-    display: inline-block;
-    height: 34px;
-    margin: 0 5px;
-    position: relative;
-    top: 12px;
-    width: 60px;
-}
-
-.br_toggleswitch input {
+.br-settings-v2 .br_image_options .br_field > .br_line_delimiter {
     display: none;
 }
 
+.br_brand_image_dimension {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 5px;
+}
+
 .berocket_framework_menu_slider .berocket_color .colpick {
-  left: auto !important;
-  top: auto !important;
-} 
+    left: auto !important;
+    top: auto !important;
+}
+
+.br-settings-v2 .product_brand_submit_form .berocket_color {
+    display: inline-grid;
+    grid-template-columns: 34px max-content;
+    align-items: center;
+    justify-items: start;
+    gap: 8px;
+}
+
+.br-settings-v2 .product_brand_submit_form .br_colorpicker {
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--br-control-border);
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 4px #fff;
+}
+
+.br-settings-v2 .product_brand_submit_form .br_colorpicker:hover {
+    border-color: var(--br-accent);
+}
+
+.br-settings-v2 .product_brand_submit_form .berocket_color .br_colorpicker_default,
+.br-settings-v2 .product_brand_submit_form :is(#br_brands_clear_cache, .br-sync-preview) {
+    min-height: 34px;
+    height: auto;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid var(--br-control-border);
+    border-radius: 5px;
+    background: #fff;
+    color: var(--br-accent-strong);
+    font-weight: 600;
+    line-height: 32px;
+    text-transform: none;
+}
+
+.br-settings-v2 .product_brand_submit_form :is(#br_brands_clear_cache, .br-sync-preview) {
+    flex-shrink: 0;
+    min-width: 0;
+    box-shadow: none;
+    font-size: 13px;
+}
+
+.br-settings-v2 .product_brand_submit_form :is(#br_brands_clear_cache, .br-sync-preview):focus-visible {
+    outline: 2px solid var(--br-accent-strong);
+    outline-offset: 2px;
+}
+
+.br-settings-v2 .product_brand_submit_form :is(#br_brands_clear_cache, .br-sync-preview):hover,
+.br-settings-v2 .product_brand_submit_form :is(#br_brands_clear_cache, .br-sync-preview):focus-visible,
+.br-settings-v2 .product_brand_submit_form .berocket_color .br_colorpicker_default:hover,
+.br-settings-v2 .product_brand_submit_form .berocket_color .br_colorpicker_default:focus-visible {
+    border-color: var(--br-accent);
+    background: var(--br-tint);
+}
+
+.br-settings-v2 .product_brand_submit_form .berocket_color .colpick {
+    /* Keep the picker in the grid and anchor its absolute controls. */
+    position: relative !important;
+    inset: auto !important;
+    grid-column: 1 / -1;
+    border-color: var(--br-control-border);
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgb(32 37 56 / 16%);
+}
+
+.br-settings-v2 .product_brand_submit_form .colpick_hex_field,
+.br-settings-v2 .product_brand_submit_form .colpick_field_letter {
+    border-color: var(--br-control-border);
+    background: #fff;
+    color: var(--br-muted);
+}
+
+.br-settings-v2 .product_brand_submit_form .colpick_hex_field input {
+    top: 0;
+    right: 0;
+    width: calc(100% - 17px);
+    height: 100%;
+    min-height: 0;
+    padding: 0 4px;
+    border: 0;
+    line-height: normal;
+    color: var(--br-ink);
+}
+
+.br-settings-v2 .product_brand_submit_form .colpick_hex_field:focus-within {
+    border-color: var(--br-accent);
+}
 
 .berocket_framework_menu_slider-block {
   min-height: 730px;
@@ -410,8 +485,73 @@ input:checked + .br_toggleswitch_slider:before {
   margin: 0;
 }
 
-.br_use_cache label:first-of-type {
+.br_framework_settings:not(.br-settings-v2) .br_use_cache label:first-of-type {
   line-height: 50px;
+}
+
+.br-settings-v2 .product_brand_submit_form .br_use_cache .br_field,
+.br-settings-v2 .product_brand_submit_form .br_use_cache .br_field > label {
+    align-items: center;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+.br-brands-sync {
+    display: grid;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    justify-items: start;
+}
+.br-brands-sync .br-brands-sync-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 12px;
+    width: 100%;
+    max-width: 622px;
+}
+.br-settings-v2 .br-brands-sync .br-brands-sync-controls label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+}
+.br-settings-v2 .br-brands-sync .br-brands-sync-controls select {
+    width: 100%;
+    margin: 0;
+}
+.br-brands-sync .br-sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+.br-settings-v2 .br-brands-sync .br-sync-actions .button.br-sync-apply {
+    min-width: 0;
+    justify-content: center;
+}
+.br-brands-sync .br-sync-products {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+}
+.br-brands-sync .br-sync-products input,
+.br-brands-sync .description {
+    margin: 0;
+}
+.br-brands-sync .br-sync-status:not(:empty) {
+    padding: 10px 12px;
+    background: #f3f6ff;
+    border-inline-start: 3px solid var(--br-accent, #3858e9);
+    line-height: 1.6;
+}
+.br-brands-sync .br-sync-status.br-sync-error {
+    border-color: #b32d2e;
+    background: #fcf0f1;
+}
+.br-brands-sync .br-sync-status:empty,
+.br-brands-sync .br-sync-apply[hidden] {
+    display: none !important;
 }
 
 .br_shortcode_title {
@@ -430,7 +570,7 @@ input:checked + .br_toggleswitch_slider:before {
   position: relative;
 }
 
-.taxonomy-berocket_brand #the-list .column-order {
+.br-brands-term-list:not(.br-settings-v2-post-list) #the-list .column-order {
   cursor: move;
 }
 

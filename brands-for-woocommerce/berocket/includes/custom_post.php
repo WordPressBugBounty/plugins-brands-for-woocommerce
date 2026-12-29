@@ -168,6 +168,9 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
             }
         }
 		public function wp_footer_remove_notice() {
+			if ( wp_style_is( 'berocket_framework_settings_v2' ) ) {
+				return;
+			}
 			echo '<style>.notice:not(.berocket_admin_notice){display:none!important;}</style>';
 		}
 
@@ -259,8 +262,8 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
                     <?php
                     if( ! empty($posts_array) && is_array($posts_array) ) {
                         foreach($posts_array as $post_id) {
-                            if( $post_id == $post->ID ) continue;
-                            echo '<option value="'.$post_id.'">(ID: '.$post_id.') '.get_the_title($post_id).'</option>';
+                            if( $post_id == $post->ID || ! current_user_can('edit_post', $post_id) ) continue;
+                            echo '<option value="'.esc_attr($post_id).'">(ID: '.esc_html($post_id).') '.esc_html(get_the_title($post_id)).'</option>';
                         }
                     }
                     ?>
@@ -337,7 +340,8 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
                 return false;
             }
 
-            if( empty($_REQUEST[$this->post_name.'_nonce']) || ! wp_verify_nonce($_REQUEST[$this->post_name.'_nonce'], $this->post_name.'_check') ) {
+            $nonce = $_POST[$this->post_name.'_nonce'] ?? '';
+            if( ! is_string($nonce) || ! wp_verify_nonce(wp_unslash($nonce), $this->post_name.'_check') ) {
                 return false;
             }
 
@@ -357,7 +361,7 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
             do_action( 'berocket_custom_post_'.$this->post_name.'_wc_save_product_without_check_before', $post_id, $post, $this->post_type_parameters);
             if ( ! empty( $_POST[$this->post_name] ) ) {
                 $previous_options = $this->get_option($post_id);
-                $post_data = berocket_sanitize_array($_POST[$this->post_name], array($this->post_name), $previous_options);
+                $post_data = berocket_sanitize_array(wp_unslash($_POST[$this->post_name]), array($this->post_name), $previous_options);
 
                 if( is_array($post_data) ) {
                     $settings = BeRocket_Framework::recursive_array_set($this->default_settings, $post_data);
@@ -366,15 +370,19 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
                 }
 
                 if( isset($settings) ) {
-                    update_post_meta( $post_id, $this->post_name, $settings );
+                    update_post_meta( $post_id, $this->post_name, wp_slash($settings) );
                 }
             }
 
-            if ( ! empty($_POST['berocket_copy_from_custom_post']) ) {
-                $copy_option = get_post_meta( $_POST['berocket_copy_from_custom_post'], $this->post_name, true );
+            $source = $_POST['berocket_copy_from_custom_post'] ?? '';
+            if ( is_string($source) && ctype_digit($source) && (int) $source > 0
+                && get_post_type((int) $source) === $this->post_name
+                && current_user_can('edit_post', (int) $source)
+                && $this->wc_save_check($post_id, $post) ) {
+                $copy_option = get_post_meta( (int) $source, $this->post_name, true );
 
                 if( ! empty($copy_option) ) {
-                    update_post_meta( $post_id, $this->post_name, $copy_option );
+                    update_post_meta( $post_id, $this->post_name, wp_slash($copy_option) );
                     $_POST[$this->post_name] = $copy_option;
                     do_action('berocket_copy_from_custom_post', $this->post_name, $post_id, $post);
                 }
@@ -403,16 +411,19 @@ if ( ! class_exists('BeRocket_custom_post_class') ) {
             ), $post_data);
             $post_id = wp_insert_post($post_data);
             $options = array_merge($this->default_settings, $options);
-            $_POST[$this->post_name] = $options;
+            $_POST[$this->post_name] = wp_slash($options);
             $post = get_post($post_id);
             $this->wc_save_product_without_check($post_id, $post);
             return $post_id;
         }
         public function wp_insert_post_data($data, $post) {
             if ( ! isset($post['ID']) || ! $post['ID'] ) return $data;
-            if ( $post['post_type'] !== $this->post_name ) return $data;
-            if( ! in_array($data['post_status'], array('publish', 'trash')) ) {
-                $data['post_status'] = 'publish';
+            if ( ($data['post_type'] ?? '') !== $this->post_name ) return $data;
+            if( ! in_array($data['post_status'], array('publish', 'trash'), true) ) {
+                $post_type = get_post_type_object($this->post_name);
+                if( $post_type && current_user_can($post_type->cap->publish_posts) ) {
+                    $data['post_status'] = 'publish';
+                }
             }
             return $data;
         }

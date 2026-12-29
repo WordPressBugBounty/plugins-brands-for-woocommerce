@@ -4,26 +4,31 @@ namespace BeRocket\EngagementEngine;
 class DataLoader {
 	private array $loaded_data = [];
 
-	public function load() {
-		$this->pull_data();
+	public function load(): bool {
+		if ( ! $this->pull_data() ) {
+			return false;
+		}
 		$this->fill_locked_features();
 		$this->fill_smart_triggers();
 		$this->fill_notices();
 		$this->fill_news();
 		$this->fill_banners();
-		$this->save_data();
+		return $this->save_data();
 	}
 
-	private function pull_data(): void {
-		$url  = 'https://apicdn.berocket.com/ee';
-		$data = @file_get_contents( $url );
-
-		if ( $data !== false ) {
-			$json = json_decode( $data, true );
-			if ( json_last_error() === JSON_ERROR_NONE ) {
-				$this->loaded_data = $this->validate_data( $json );
-			}
+	private function pull_data(): bool {
+		$response = wp_remote_get( 'https://apicdn.berocket.com/ee', array( 'timeout' => 5 ) );
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return false;
 		}
+
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $data ) ) {
+			return false;
+		}
+
+		$this->loaded_data = $this->validate_data( $data );
+		return true;
 	}
 
 	private function fill_locked_features(): void {
@@ -44,8 +49,9 @@ class DataLoader {
 	private function fill_banners(): void {
 	}
 
-	private function save_data(): void {
-		update_option( BR_EE_OPTION, $this->loaded_data );
+	private function save_data(): bool {
+		return update_option( BR_EE_OPTION, $this->loaded_data, false )
+			|| get_option( BR_EE_OPTION ) === $this->loaded_data;
 	}
 
 	private function validate_data( $data = [] ): array {

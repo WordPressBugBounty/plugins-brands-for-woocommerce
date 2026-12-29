@@ -96,82 +96,112 @@ var br_savin_ajax = false;
         });
         $('.br_has_dependent_options').trigger('change');
 
-        $(document).on('click', '.br_brand_order', function(event) {
-            event.preventDefault();
-            var self = $(this), 
-                input = self.closest('td').find('.br_brand_order_input'),
-                order = parseInt( input.val() ),
-                new_order = self.attr('href') == '#order-up' ? order+1 : Math.max(0, order-1);
+        var brandList = $('.br-brands-term-list #the-list');
+        var usesListV2 = $('body').hasClass('br-settings-v2-post-list');
 
-            input.val( new_order );
+        brandList.on('click', '.br_brand_order', function(event) {
+            event.preventDefault();
+            // The shared control classes also match the framework's post-order handler.
+            event.stopPropagation();
+            var input = $(this).closest('td').find('.br_brand_order_input');
+            var order = parseInt(input.val(), 10) || 0;
+            input.val($(this).attr('href') === '#order-up' ? order + 1 : Math.max(0, order - 1));
         });
 
-        $(document).on('click', '.br_brand_order_save', function() {
-            var 
-                self = $(this),
-                parent = self.closest('.berocket_tax_set_new_sortable_input'),
-                save_button = parent.find('.br_brand_order_save'),
-                waiting_title = parent.find('.br_brand_order_wait');
+        brandList.on('click', '.br_brand_order_save', function(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            var saveButton = $(this);
+            var group = saveButton.closest('.berocket_tax_set_new_sortable_input');
+            var waitingTitle = group.find('.br_brand_order_wait');
 
-            waiting_title.show();
-            save_button.hide();
+            waitingTitle.show();
+            saveButton.hide();
             $.ajax({
                 type: 'POST',
                 url: brandsHelper.ajax_url,
                 data: {
-                    'action': 'br_brands_save_order',
-                    'term_id': self.data('term_id'),
-                    'order': parent.find('.br_brand_order_input').val(),
-                    'nonce': self.data('nonce'),
+                    action: 'br_brands_save_order',
+                    term_id: saveButton.data('term_id'),
+                    order: group.find('.br_brand_order_input').val(),
+                    nonce: saveButton.data('nonce')
                 },
-                success: function(result){
-                    waiting_title.hide();
-                    save_button.show();
-                },
+                complete: function() {
+                    waitingTitle.hide();
+                    saveButton.show();
+                }
             });
         });
 
-        $(".taxonomy-berocket_brand #the-list").sortable({
-            cursor: 'move',
-            handle: '.column-order',
+        if (usesListV2 && brandList.length) {
+            var placeBrandHandles = function() {
+                brandList.find('.column-order .br-brands-sortable-handler').each(function() {
+                    $(this).prependTo($(this).closest('tr').children('.column-name'));
+                });
+            };
+            placeBrandHandles();
+            // WordPress inserts or replaces term rows when adding or quick-editing brands.
+            new MutationObserver(placeBrandHandles).observe(brandList[0], { childList: true });
+        }
+
+        brandList.sortable({
+            items: '> tr[id^="tag-"]',
+            cursor: usesListV2 ? 'grabbing' : 'move',
+            axis: usesListV2 ? 'y' : false,
+            handle: usesListV2 ? '.br-brands-sortable-handler' : '.column-order',
             placeholder: 'brand-sortable-placeholder',
-            start: function (event, ui) {
-                ui.item.toggleClass('br-sortable-placeholder');
+            start: function(event, ui) {
+                ui.item.addClass('br-sortable-placeholder');
             },
-            stop: function (event, ui) {
-                ui.item.toggleClass('br-sortable-placeholder');
-                $('html, body').css("cursor", "wait");
-                let term_ids = $('#the-list tr').map( function(element) { return this.id; }).get();
+            stop: function(event, ui) {
+                ui.item.removeClass('br-sortable-placeholder');
+            },
+            update: function() {
+                var termIds = brandList.sortable('toArray');
+                var positions = termIds.map(function(id, index) { return index; });
+                if ($('body').hasClass('taxonomy-product_brand')) {
+                    // Reuse the visible WooCommerce positions on filtered and paginated lists.
+                    positions = termIds.map(function(id) {
+                        return parseInt(brandList.find('#' + id + ' .br_brand_order_input').val(), 10) || 0;
+                    }).sort(function(a, b) { return a - b; });
+                    for (var i = 1; i < positions.length; i++) {
+                        positions[i] = Math.max(positions[i], positions[i - 1] + 1);
+                    }
+                    if ($('thead .column-order.sorted.desc').length) {
+                        positions.reverse();
+                    }
+                }
+                var byPosition = {};
+                termIds.forEach(function(id, index) { byPosition[positions[index]] = id; });
+                brandList.sortable('disable');
+                $('html, body').css('cursor', 'wait');
                 $.ajax({
                     type: 'POST',
                     url: brandsHelper.ajax_url,
                     data: {
-                        'action': 'br_brands_save_all_orders',
-                        'term_ids': term_ids,
-                        'nonce': brandsHelper.nonce
+                        action: 'br_brands_save_all_orders',
+                        term_ids: byPosition,
+                        nonce: brandsHelper.nonce
                     },
-                    success: function(result){
-                        // console.log(result);
-                        term_ids.forEach( function(id, order) {
-                            $('#the-list #' + id + ' .br_brand_order_input').val(order);
+                    success: function(result) {
+                        if (!result.success) {
+                            brandList.sortable('cancel');
+                            return;
+                        }
+                        termIds.forEach(function(id, index) {
+                            brandList.find('#' + id + ' .br_brand_order_input').val(positions[index]);
                         });
-                        $('html, body').css("cursor", "auto");
                     },
-                    error: function(){
-                        $('html, body').css("cursor", "auto");
+                    error: function() {
+                        brandList.sortable('cancel');
                     },
+                    complete: function() {
+                        brandList.sortable('enable');
+                        $('html, body').css('cursor', '');
+                    }
                 });
-
-                // console.log( $('#the-list tr').map( function(element) {
-                //   return this.id;
-                // }).get() );
-
-                // $('#the-list tr').each(function(index) {
-                //     console.log( index, $(this).attr('id') );
-                // });
             }
-        }).disableSelection();
-
+        });
         $(document).on('change', '#br_brand_list_image', function(e) {
             var 
                 self = $(this),
@@ -210,16 +240,20 @@ var br_savin_ajax = false;
             });
         });
 
-        $(document).on('change', '.br_brands_display_options', function() {
-            var 
-                self = $(this),
-                options = self.closest('td').find('label:not(:first), .br_line_delimiter');
+        $('.br-settings-v2 .br_image_options .br_brands_units').each(function() {
+            var units = $(this).closest('label');
+            var dimension = units.prev('.br_line_delimiter').prev('.br_field_settlabel_number');
+            dimension.add(units).wrapAll('<div class="br_brand_image_dimension"></div>');
+        });
 
-            if ( self.prop('checked') ) {
-                options.show();
-            } else {
-                options.hide();
-            }
+        $(document).on('change', '.br_brands_display_options', function() {
+            var self = $(this);
+            var field = self.closest('.br_field');
+            var options = field.closest('.br-settings-v2 .br_image_options').length
+                ? field.children('label, .br_brand_image_dimension').slice(1)
+                : self.closest('td').find('label:not(:first), .br_line_delimiter');
+
+            options.toggle(self.prop('checked'));
         });
         $('.br_brands_display_options').trigger('change');
 

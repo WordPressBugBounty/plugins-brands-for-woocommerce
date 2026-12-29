@@ -125,7 +125,11 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
         if ( empty( $args['template'] ) ) return;
         $instance = $this->replace_shortcode_keys( $instance );
 
+        $preview = ! empty( $instance['br_block_preview'] );
         $instance = shortcode_atts( $this->defaults, $instance );
+        if ( $preview ) {
+            $instance['br_block_preview'] = true;
+        }
         $instance['title'] = apply_filters( 'widget_title', sanitize_text_field($instance['title']), $instance );
         $instance = $this->sanitize_ordered_instance( $instance );
         
@@ -222,7 +226,6 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
 
 	public function update( $new_instance, $old_instance ) {
         $instance = parent::update( $new_instance, $old_instance );
-        // $instance['brands_include'] = empty( $_REQUEST['berocket_brand'] ) ? '' : serialize( $_REQUEST['berocket_brand'] );
         $BeRocket_product_brand = BeRocket_product_brand::getInstance();
         $options = $BeRocket_product_brand->get_option();
         if ( !empty( $options['use_cache'] ) ) {
@@ -259,10 +262,9 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
         $query = array(
             'select' => "SELECT MIN(t.slug) as slug, MIN(tt.description) as description, 
                         MIN(t.term_id) as term_id, MIN(t.name) as name, MIN(tt.count) count, 
-                        MIN(tm_image.meta_value) as image, MIN(tm_tooltip.meta_value) AS tooltip",
+                        MIN(tm_tooltip.meta_value) AS tooltip",
             'from' => "FROM {$wpdb->prefix}terms AS t
                 LEFT JOIN {$wpdb->prefix}term_taxonomy AS tt ON t.term_id = tt.term_id
-                LEFT JOIN {$wpdb->prefix}termmeta AS tm_image ON t.term_id = tm_image.term_id AND tm_image.meta_key='brand_image_url'
                 LEFT JOIN {$wpdb->prefix}termmeta AS tm_tooltip ON t.term_id = tm_tooltip.term_id AND tm_tooltip.meta_key='br_brand_tooltip'
                 {$hide_empty_join}",
             'orderby' => array(),
@@ -291,7 +293,7 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
                 case 'current_child':
                     $tax = $wp_query->get_queried_object();
                     $parent_id = 0;
-                    if( ! empty($tax) && is_a($tax, 'WP_Term') && $tax->taxonomy == 'berocket_brand' ) {
+                    if( ! empty($tax) && is_a($tax, 'WP_Term') && $tax->taxonomy === $taxonomy ) {
                         $parent_id = $tax->term_id;
                     }
                     $query['where'] .= ' AND tt.parent = ' . $parent_id;
@@ -319,7 +321,7 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
         if ( !empty( $atts['featured_first'] ) ) {
             $query['select'] .= ', MIN(tm_featured.meta_value) as featured';
             $query['from'] .= " LEFT JOIN {$wpdb->prefix}termmeta AS tm_featured ON t.term_id = tm_featured.term_id AND tm_featured.meta_key='br_brand_featured'";
-            $query['orderby'][] = "cast(MIN(tm_featured.meta_value) AS unsigned) DESC";
+            $query['orderby'][] = "cast(COALESCE(MIN(tm_featured.meta_value), 0) AS unsigned) DESC";
         }
 
         switch ( $atts['orderby'] ) {
@@ -328,8 +330,9 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
                 break;
 
             case 'order':
+                $order_key = BeRocket_product_brand::order_meta_key();
                 $query['select'] .= ', MIN(tm_order.meta_value) as order_val';
-                $query['from'] .= " LEFT JOIN {$wpdb->prefix}termmeta AS tm_order ON t.term_id = tm_order.term_id AND tm_order.meta_key='br_brand_order'";
+                $query['from'] .= " LEFT JOIN {$wpdb->prefix}termmeta AS tm_order ON t.term_id = tm_order.term_id AND tm_order.meta_key='$order_key'";
                 $query['orderby'][] = "cast(MIN(tm_order.meta_value) as unsigned) $order, t.name ASC";
                 break;
 
@@ -385,6 +388,7 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
         // }
 
         $term->count_posts = $term->count;
+        $term->image = BeRocket_product_brand::thumbnail_url( $term->term_id );
 
         $term->link = get_term_link( (int)$term->term_id, BeRocket_product_brand::$taxonomy_name );
         $term->tooltip = BeRocket_product_brand::get_tooltip_data( $term->tooltip );
@@ -464,9 +468,13 @@ class BeRocket_Brand_Base_Ordered_Widget extends BeRocket_Brand_Base_Widget {
             }
         }
 
+        update_termmeta_cache( wp_list_pluck( $terms, 'term_id' ) );
         $terms = $this->sort_terms( $terms, $atts );
 
-        $BeRocket_product_brand->set_to_cache( $atts['cache_storage_key'], $terms );
+        // Live editor changes should not persist a transient for every variation.
+        if ( empty( $atts['br_block_preview'] ) ) {
+            $BeRocket_product_brand->set_to_cache( $atts['cache_storage_key'], $terms );
+        }
         return $terms;
     }
 

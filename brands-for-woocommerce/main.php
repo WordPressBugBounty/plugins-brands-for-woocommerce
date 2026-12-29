@@ -9,7 +9,10 @@ foreach ( glob( __DIR__ . "/includes/*.php" ) as $filename ) {
 include_once(plugin_dir_path( __FILE__ ) . "includes/admin/funnels.php");
 
 class BeRocket_product_brand extends BeRocket_Framework {
-    public static $settings_name = 'br-product_brand-options', $taxonomy_name = 'berocket_brand';
+    public static $settings_name = 'br-product_brand-options', $taxonomy_name = 'product_brand';
+    const CUSTOM_ADDON = DIRECTORY_SEPARATOR . 'custom_brands_taxonomy' . DIRECTORY_SEPARATOR . 'custom_brands_taxonomy.php';
+    const TAXONOMY_OPTION = 'br_brands_taxonomy';
+
     protected static $instance;
     public $import_export = array();
     protected $plugin_version_capability = 15;
@@ -30,6 +33,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             'key'         => '',
             'name'        => '',
             'plugin_name' => 'product_brand',
+            'has_premium' => false,
             'full_name'   => 'Brands for WooCommerce',
             'norm_name'   => 'Brands',
             'price'       => '24',
@@ -143,6 +147,9 @@ class BeRocket_product_brand extends BeRocket_Framework {
         $this->values = array(
             'settings_name' => 'br-product_brand-options',
             'option_page'   => 'br-product_brand',
+            'ui_version'     => 2,
+            'ui_addons'      => array( 'custom_brands_taxonomy' => array( 'icon' => 'tag' ) ),
+            'show_plugin_recommendations' => true,
             'premium_slug'  => 'woocommerce-brands',
             'free_slug'     => 'brands-for-woocommerce',
             'hpos_comp'     => true
@@ -153,15 +160,15 @@ class BeRocket_product_brand extends BeRocket_Framework {
         $this->framework_data['fontawesome_frontend'] = true;
 
         $this->active_libraries = array('addons', 'popup');
+        // The framework snapshots active add-ons in its constructor, before init.
+        $this->select_taxonomy();
         parent::__construct( $this );
 
         if ( $this->init_validation() ) {
-            add_action ( 'init', array( $this, 'register_taxonomy' ) );
-            add_filter( 'br_brands_options_to_update', array($this, 'options_to_update'), 10 );
-            add_action ( 'init', array( $this, 'update_from_older' ) );
-
             add_filter( 'berocket_framework_item_content_ajax_button', array( $this, 'ajax_button' ), 10, 6 );
 
+            add_filter( 'berocket_framework_item_content_br_brands_sync', array( 'BeRocket_Brands_Sync', 'field' ) );
+            add_action( 'wp_ajax_br_brands_sync', array( 'BeRocket_Brands_Sync', 'ajax' ) );
             add_action( "wp_ajax_br_brands_clear_cache", array ( $this, 'clear_cache_ajax' ) );
             add_action( "wp_ajax_br_get_brands", array ( $this, 'br_get_brands' ) );
             add_action( "wp_ajax_br_get_products", array ( $this, 'br_get_products' ) );
@@ -174,19 +181,27 @@ class BeRocket_product_brand extends BeRocket_Framework {
             add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_logo_preset' ) );
             add_action ( "widgets_init", array ( $this, 'widgets_init' ) );
 
-            add_action ( "woocommerce_duplicate_product", array ( $this, 'woocommerce_duplicate_product' ), 10, 2 );
+            // WooCommerce handles its own assignments, CSV columns, archives and permalinks.
+            if ( self::uses_custom_taxonomy() ) {
+                add_action( 'init', array( $this, 'register_taxonomy' ) );
+                add_action ( "woocommerce_duplicate_product", array ( $this, 'woocommerce_duplicate_product' ), 10, 2 );
 
-            add_filter( 'woocommerce_product_export_product_default_columns', array ( $this, 'brand_product_export_column_names' ) );
-            $taxonimy_name = self::$taxonomy_name;
-            add_filter( "woocommerce_product_export_product_column_$taxonimy_name", array ( $this, 'brand_export_product_column_brand_taxonomy' ), 10, 2 );
+                add_filter( 'woocommerce_product_export_product_default_columns', array ( $this, 'brand_product_export_column_names' ) );
+                add_filter( 'woocommerce_product_export_product_column_' . self::$taxonomy_name, array ( $this, 'brand_export_product_column_brand_taxonomy' ), 10, 2 );
 
-            add_filter( 'woocommerce_csv_product_import_mapping_options', array ( $this, 'brand_product_export_column_names' ) );
-            add_filter( 'woocommerce_csv_product_import_mapping_default_columns', array ( $this, 'brand_product_import_mapping_default_columns' ) );
-            add_filter( 'woocommerce_product_importer_parsed_data', array ( $this, 'brand_product_importer_parsed_data' ), 10, 2 );
-            add_filter( 'woocommerce_product_import_inserted_product_object', array ( $this, 'brand_product_import_inserted_product_object' ), 10, 2 );
+                add_filter( 'woocommerce_csv_product_import_mapping_options', array ( $this, 'brand_product_export_column_names' ) );
+                add_filter( 'woocommerce_csv_product_import_mapping_default_columns', array ( $this, 'brand_product_import_mapping_default_columns' ) );
+                add_filter( 'woocommerce_product_importer_parsed_data', array ( $this, 'brand_product_importer_parsed_data' ), 10, 2 );
+                add_filter( 'woocommerce_product_import_inserted_product_object', array ( $this, 'brand_product_import_inserted_product_object' ), 10, 2 );
 
-            add_filter( 'template_include', array( $this, 'template_loader' ) );
-            add_action( 'current_screen', array( $this, 'register_permalink_option' ) );
+                add_filter( 'template_include', array( $this, 'template_loader' ) );
+                add_action( 'current_screen', array( $this, 'register_permalink_option' ) );
+                add_filter( 'parent_file', array( $this, 'select_menu' ) );
+                add_filter( 'submenu_file', array( $this, 'select_submenu' ) );
+            } else {
+                add_action( 'wp', array( $this, 'configure_native_display' ) );
+            }
+            add_action( 'init', array( $this, 'update_from_older' ) );
             add_filter( 'berocket_filter_filter_type_array', array( $this, 'filter_type_array' ) );
             add_filter( 'BeRocket_updater_menu_order_sub_order', array($this, 'menu_order_sub_order') );
 
@@ -203,12 +218,78 @@ class BeRocket_product_brand extends BeRocket_Framework {
             add_action( 'divi_module_library_modules_dependency_tree', array($this, 'divi_initialize_divi5_modules') );
             add_action( 'divi_visual_builder_assets_before_enqueue_scripts', array($this, 'divi_enqueue_divi5_assets') );
         }
-
-        add_filter('parent_file', array($this, 'select_menu'));
-        add_filter('submenu_file', array($this, 'select_submenu'));
     }
+
+    private function select_taxonomy() {
+        $previous = get_option( self::TAXONOMY_OPTION );
+        $options = get_option( self::$settings_name );
+        $addons = (array) ( $options['addons'] ?? array() );
+        // Keep the add-on switch in sync with the framework after a move between operating systems.
+        $normalized = array_map( static function ( $file ) {
+            return is_string( $file ) ? str_replace( array( '/', '\\' ), DIRECTORY_SEPARATOR, $file ) : $file;
+        }, $addons );
+
+        // Activation creates settings even if the merchant never visits the settings page.
+        // Mark fresh installs too, so saving with all add-ons off cannot trigger migration.
+        if ( false === $previous && is_array( $options ) && ! in_array( self::CUSTOM_ADDON, $normalized, true ) ) {
+            $normalized[] = self::CUSTOM_ADDON;
+        }
+        if ( $normalized !== $addons ) {
+            $options['addons'] = $normalized;
+            update_option( self::$settings_name, $options );
+            wp_cache_delete( self::$settings_name, 'berocket_framework_option' );
+        }
+        self::$taxonomy_name = in_array( self::CUSTOM_ADDON, $normalized, true ) ? 'berocket_brand' : 'product_brand';
+        if ( false === $previous ) {
+            add_option( self::TAXONOMY_OPTION, self::$taxonomy_name );
+        } elseif ( $previous !== self::$taxonomy_name ) {
+            // Wait until the next request has registered exactly the selected taxonomy.
+            add_action( 'wp_loaded', array( $this, 'refresh_taxonomy' ) );
+        }
+    }
+
+    public function refresh_taxonomy() {
+        flush_rewrite_rules( false );
+        $this->clear_cache( '', true );
+        update_option( self::TAXONOMY_OPTION, self::$taxonomy_name );
+    }
+
+    public static function uses_custom_taxonomy() {
+        return 'berocket_brand' === self::$taxonomy_name;
+    }
+
+    public static function order_meta_key() {
+        return self::uses_custom_taxonomy() ? 'br_brand_order' : 'order';
+    }
+
+    public static function thumbnail_url( $term_id ) {
+        if ( self::uses_custom_taxonomy() ) {
+            return get_term_meta( $term_id, 'brand_image_url', true );
+        }
+        $attachment_id = absint( get_term_meta( $term_id, 'thumbnail_id', true ) );
+        return $attachment_id ? (string) wp_get_attachment_image_url( $attachment_id, 'full' ) : '';
+    }
+
+    public function configure_native_display() {
+        global $WC_Brands;
+        if ( ! $WC_Brands instanceof WC_Brands ) {
+            return;
+        }
+        if ( is_tax( self::$taxonomy_name ) ) {
+            remove_action( 'woocommerce_archive_description', array( $WC_Brands, 'brand_description' ) );
+        }
+        if ( has_action( 'br_brands_show_product' ) && ! empty( $this->get_option()['product_display_brand'] ) ) {
+            remove_action( 'woocommerce_product_meta_end', array( $WC_Brands, 'show_brand' ) );
+        }
+    }
+
     public function init_translation() {
-        $this->attributes['brand_image_url']["label"] = __( 'Thumbnail', 'brands-for-woocommerce' );
+        if ( self::uses_custom_taxonomy() ) {
+            $this->attributes['brand_image_url']['label'] = __( 'Thumbnail', 'brands-for-woocommerce' );
+        } else {
+            // WooCommerce owns the thumbnail and order on its taxonomy.
+            unset( $this->attributes['brand_image_url'], $this->attributes['br_brand_order'] );
+        }
         $this->attributes['brand_banner_url']["label"] = __( 'Banner', 'brands-for-woocommerce' );
         $this->attributes['br_brand_category']["label"] = __( 'Categories', 'brands-for-woocommerce' );
         $this->attributes['br_brand_category']["description"] = __( 'Product categories', 'brands-for-woocommerce' );
@@ -370,8 +451,10 @@ class BeRocket_product_brand extends BeRocket_Framework {
 		);
     }
     public function init () {
-        add_filter( 'woocommerce_coupon_is_valid', array( $this, 'validate_coupon' ), 10, 3 );
-        add_filter( 'woocommerce_coupon_get_discount_amount', array( $this, 'apply_discount' ), null, 5 );
+        if ( self::uses_custom_taxonomy() ) {
+            add_filter( 'woocommerce_coupon_is_valid', array( $this, 'validate_coupon' ), 10, 3 );
+            add_filter( 'woocommerce_coupon_get_discount_amount', array( $this, 'apply_discount' ), null, 5 );
+        }
 
         parent::init();
 
@@ -472,22 +555,36 @@ class BeRocket_product_brand extends BeRocket_Framework {
 
         global $pagenow;
         if( $pagenow == 'edit-tags.php' && !empty( $_GET['taxonomy'] ) && $_GET['taxonomy'] == self::$taxonomy_name ) {
-            wp_enqueue_script( 'jquery-ui-sortable' );
+            if ( ! self::uses_custom_taxonomy() ) {
+                // Both sortables would otherwise submit the same drag twice.
+                add_action( 'admin_enqueue_scripts', static function () {
+                    wp_dequeue_script( 'woocommerce_term_ordering' );
+                }, 100 );
+            }
+            add_filter( 'admin_body_class', static function ( $classes ) {
+                return $classes . ' br-brands-term-list';
+            } );
         }
 
         if( in_array( $pagenow, array( 'edit-tags.php', 'term.php' ) )
             && !empty( $_GET['taxonomy'] ) && $_GET['taxonomy'] == self::$taxonomy_name ) {
             wp_enqueue_script( 'berocket_framework_admin' );
             wp_enqueue_style( 'berocket_framework_admin_style' );
+            if ( $pagenow === 'edit-tags.php' && $this->settings_ui_version() === 2 ) {
+                $this->enqueue_settings_ui_style();
+                add_filter( 'admin_body_class', static function ( $classes ) {
+                    return $classes . ' br-settings-v2-post-list';
+                } );
+            }
         }
 
         wp_enqueue_script( 'jquery-ui-sortable' );
         wp_enqueue_script( 'jquery-ui-autocomplete' );
         wp_enqueue_script( 'berocket_product_brand_admin', plugins_url( 'js/admin.js', __FILE__ ), 
-            array( 'jquery', 'jquery-ui-sortable', 'jquery-ui-autocomplete', 'wp-color-picker' ), BeRocket_product_brand_version );
+            array( 'jquery', 'jquery-ui-sortable', 'jquery-ui-autocomplete', 'wp-color-picker' ), filemtime( __DIR__ . '/js/admin.js' ) );
 
 
-        wp_register_style( 'berocket_product_brand_admin_style', plugins_url( 'css/admin.css', __FILE__ ), "", BeRocket_product_brand_version );
+        wp_register_style( 'berocket_product_brand_admin_style', plugins_url( 'css/admin.css', __FILE__ ), array(), filemtime( __DIR__ . '/css/admin.css' ) );
         wp_enqueue_style( 'berocket_product_brand_admin_style' );
 
         wp_localize_script( 'berocket_product_brand_admin', 'brandsHelper',
@@ -499,8 +596,9 @@ class BeRocket_product_brand extends BeRocket_Framework {
 
         add_filter( 'berocket_framework_item_content_toggleswitch', array($this, 'toggleswitch'), 10, 8 );
 
-		add_action( 'berocket_brand_add_form_fields', array( $this, 'add_field' ) );
-		add_action( 'berocket_brand_edit_form_fields', array( $this, 'edit_field' ), 10, 2 );
+        $taxonomy = self::$taxonomy_name;
+        add_action( $taxonomy . '_add_form_fields', array( $this, 'add_field' ) );
+        add_action( $taxonomy . '_edit_form_fields', array( $this, 'edit_field' ), 10, 2 );
 		add_action( 'created_term', array( $this, 'field_save' ), 10, 3 );
 		add_action( 'edit_term', array( $this, 'field_save' ), 10, 3 );
         add_action( 'edit_term', array( $this, 'clear_cache_on_edit_brand' ), 10, 3 );
@@ -508,32 +606,37 @@ class BeRocket_product_brand extends BeRocket_Framework {
         add_action( 'delete_term', array( $this, 'clear_cache_on_edit_brand' ), 10, 3 );
         add_action( 'edit_post', array( $this, 'clear_cache_on_edit_post' ), 10, 2 );
         add_action( 'save_post', array( $this, 'clear_cache_on_edit_post' ), 10, 2 );
-		add_filter( 'woocommerce_product_filters', array( $this, 'product_filter' ) );
-		add_action( 'woocommerce_coupon_options_usage_restriction', array( $this, 'coupon_field' ) );
-		add_action( 'woocommerce_coupon_options_save', array( $this, 'save_coupon' ) );
-        add_filter( 'woocommerce_screen_ids', array($this, 'woocommerce_screen_ids') );
+        if ( self::uses_custom_taxonomy() ) {
+            add_filter( 'woocommerce_product_filters', array( $this, 'product_filter' ) );
+            add_action( 'woocommerce_coupon_options_usage_restriction', array( $this, 'coupon_field' ) );
+            add_action( 'woocommerce_coupon_options_save', array( $this, 'save_coupon' ) );
+            add_filter( 'woocommerce_screen_ids', array( $this, 'woocommerce_screen_ids' ) );
+        }
 
-        add_filter( "manage_berocket_brand_custom_column", array( $this, 'brand_custom_columns' ), 10, 3 );
-        add_filter( "manage_edit-berocket_brand_columns", array( $this, 'brand_columns' ) );
-        add_filter( "manage_edit-berocket_brand_sortable_columns", array( $this, 'brand_sortable_columns' ) );
-        add_action( 'pre_get_terms', array( $this, 'pre_get_brands' ) );
+        add_filter( "manage_{$taxonomy}_custom_column", array( $this, 'brand_custom_columns' ), 20, 3 );
+        add_filter( "manage_edit-{$taxonomy}_columns", array( $this, 'brand_columns' ), 20 );
+        add_filter( "manage_edit-{$taxonomy}_sortable_columns", array( $this, 'brand_sortable_columns' ) );
+        add_action( 'pre_get_terms', array( $this, 'pre_get_brands' ), 5 );
     }
 
     public function toggleswitch( $html, $field_item, $field_name, $value, $class, $extra, $option_values, $option_deault_values ) {
         $checked = !empty( $option_values ) ? ' checked="checked" ' : '';
-        $html .= 
-            "<label class='br_toggleswitch'>
-                {$field_item['label_be_for']}
-                <span class='br_toggleswitch_slider_container'>
-                    <input type='checkbox' name='$field_name' value='{$field_item['value']}' $checked $class $extra />
-                    <span class='br_toggleswitch_slider'></span>
-                </span>
-                {$field_item['label_for']}
-            </label>";
+        $fade_label = esc_html( $field_item['label_be_for'] );
+        $slide_label = esc_html( $field_item['label_for'] );
+        $slide_accessible_label = esc_attr( $field_item['label_for'] );
+        $html .= "<label class='br_toggleswitch'>
+            <span>$fade_label</span>
+            <input type='checkbox' role='switch' aria-label='$slide_accessible_label' name='$field_name' value='{$field_item['value']}' $checked $class $extra />
+            <span>$slide_label</span>
+        </label>";
         return $html;
     }
 
     public function brand_columns( $columns ) {
+        if ( ! self::uses_custom_taxonomy() ) {
+            $columns['order'] = __( 'Order', 'brands-for-woocommerce' );
+            return $columns;
+        }
         $name_position = array_search( 'name', array_keys( $columns ), true );
         $thumbnail = array( 'brand_thumbnail' => __( 'Thumbnail', 'brands-for-woocommerce' ) );
         if ( false === $name_position ) {
@@ -549,13 +652,13 @@ class BeRocket_product_brand extends BeRocket_Framework {
     }
 
     public function brand_sortable_columns( $columns ) {
-        $columns['order'] = array(__( 'Order', 'brands-for-woocommerce' ));
+        $columns['order'] = array( 'Order' );
         return $columns;
     }
 
     public function brand_custom_columns( $value, $name, $term_id ) {
         if ( 'brand_thumbnail' === $name ) {
-            $image_url = esc_url( get_term_meta( $term_id, 'brand_image_url', true ) );
+            $image_url = esc_url( self::thumbnail_url( $term_id ) );
             if ( '' === $image_url ) {
                 return '<span aria-hidden="true">&mdash;</span><span class="screen-reader-text">' . esc_html__( 'No thumbnail', 'brands-for-woocommerce' ) . '</span>';
             }
@@ -563,29 +666,29 @@ class BeRocket_product_brand extends BeRocket_Framework {
         } else if ( $name == 'brand_description' ) {
             $value = wp_trim_words( term_description( $term_id ), 15 );
         } else if ( $name == 'order' ) {
-            $order = get_term_meta( $term_id, 'br_brand_order', true );
-            if ( $order === '' ) $order = 0;
+            $order = (int) get_term_meta( $term_id, self::order_meta_key(), true );
+            $term_id = (int) $term_id;
+            $saving_title = esc_html__( 'Saving...', 'brands-for-woocommerce' );
+            $save_title = esc_attr__( 'Save', 'brands-for-woocommerce' );
+            $prev_title = esc_attr__( 'Level up', 'brands-for-woocommerce' );
+            $next_title = esc_attr__( 'Level down', 'brands-for-woocommerce' );
+            $order_label = esc_attr__( 'Order position', 'BeRocket_domain' );
+            $nonce = esc_attr( wp_create_nonce( 'br_brands_save_order' ) );
 
-            $saving_title = __( 'Saving...', 'brands-for-woocommerce' );
-            $save_title   = __( 'Save', 'brands-for-woocommerce' );
-            $prev_title   = __( 'Level up', 'brands-for-woocommerce' );
-            $next_title   = __( 'Level down', 'brands-for-woocommerce' );
-            $nonce        = wp_create_nonce('br_brands_save_order');
-            return 
-                "<div class='berocket_brand_sortable_tax'>
-                <a href='#order-up' class='berocket_tax_set_new_sortable br_brand_order' title='$prev_title'>
-                    <i class='fa fa-arrow-up'></i>
+            return "<div class='berocket_brand_sortable_tax berocket_sortable_controls'>
+                <a href='#order-up' class='berocket_tax_set_new_sortable berocket_post_set_new_sortable br_brand_order' aria-label='$prev_title'>
+                    <i class='fa fa-arrow-up' aria-hidden='true'></i>
                 </a>
-                <span class='berocket_tax_set_new_sortable_input'>
-                    <input class='br_brand_order_input' type='number' min='0' value='$order' />
-                    <a class='berocket_tax_set_new_sortable_set br_brand_order_save fa fa-arrow-circle-right' data-nonce='{$nonce}' data-term_id='$term_id' href='#order-set' title='$save_title'></a>
-                    <div class='br_brand_order_wait'>$saving_title</div>
+                <span class='berocket_tax_set_new_sortable_input berocket_post_set_new_sortable_input'>
+                    <input class='br_brand_order_input' type='number' min='0' value='$order' aria-label='$order_label' />
+                    <a class='berocket_tax_set_new_sortable_set berocket_post_set_new_sortable_set br_brand_order_save fa fa-arrow-circle-right' data-nonce='$nonce' data-term_id='$term_id' href='#order-set' aria-label='$save_title'></a>
+                    <span class='br_brand_order_wait'>$saving_title</span>
                 </span>
-                <a href='#order-down' class='berocket_tax_set_new_sortable br_brand_order' title='$next_title'>
-                    <i class='fa fa-arrow-down'></i>
+                <a href='#order-down' class='berocket_tax_set_new_sortable berocket_post_set_new_sortable br_brand_order' aria-label='$next_title'>
+                    <i class='fa fa-arrow-down' aria-hidden='true'></i>
                 </a>
-                <i class='fa fa-bars ui-sortable-handle br-brands-sortable-handler'></i></div>";
-
+                <i class='fa fa-bars berocket_sortable_handle br-brands-sortable-handler' aria-hidden='true'></i>
+            </div>";
         }
         return $value;
     }
@@ -597,6 +700,15 @@ class BeRocket_product_brand extends BeRocket_Framework {
              || ! is_array( $query->query_vars['taxonomy'] ?? null )
              || ! isset( $query->query_vars['taxonomy'][0] )
              || $query->query_vars['taxonomy'][0] !== self::$taxonomy_name ) {
+            return $query;
+        }
+
+        if ( ! self::uses_custom_taxonomy() ) {
+            // Let WooCommerce build its native LEFT JOIN, including brands without order metadata.
+            if ( empty( $_GET['orderby'] ) || 'Order' === $_GET['orderby'] ) {
+                $query->query_vars['orderby'] = 'menu_order';
+                $query->query_vars['order'] = in_array( $_GET['order'] ?? '', array( 'DESC', 'desc' ), true ) ? 'DESC' : 'ASC';
+            }
             return $query;
         }
 
@@ -623,7 +735,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
     }
 
     public function woocommerce_screen_ids($screens) {
-        $screens[] = 'edit-berocket_brand';
+        $screens[] = 'edit-' . self::$taxonomy_name;
         return $screens;
     }
     public function register_permalink_option() {
@@ -658,9 +770,8 @@ class BeRocket_product_brand extends BeRocket_Framework {
     }
 
     private function get_fields( $term_id = false ) {
-        global $pagenow;
-
-        $fields = ( $pagenow == 'edit-tags.php' ) ? '' : '<table class="form-table" role="presentation">';
+        // WordPress already provides the table for edit rows.
+        $fields = '';
         foreach ( $this->attributes as $name => $attribute ) {
             $value = $term_id ? get_term_meta( $term_id, $name, true ) : 
                 ( isset( $attribute['default'] ) ? $attribute['default'] : '' );
@@ -670,7 +781,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             $label = esc_html( $attribute['label'] );
             $value_attr = is_scalar( $value ) ? esc_attr( $value ) : '';
 
-            $fields .= ( $pagenow == 'edit-tags.php' ) ?
+            $fields .= ! $term_id ?
                     "<div class='form-field term-{$name_attr}-wrap'>
                         <label class='br_brand_{$type_attr}' for='{$name_attr}'>{$label}</label>"
                     : "<tr class='form-field term-{$name_attr}-wrap'>
@@ -732,9 +843,9 @@ class BeRocket_product_brand extends BeRocket_Framework {
             if ( !empty( $attribute['description'] ) ) {
                 $fields .= '<p>' . esc_html( $attribute['description'] ) . '</p>';
             }
-            $fields .= ( $pagenow == 'edit-tags.php' ) ? '</div>' : '</td></tr>' ; 
+            $fields .= ! $term_id ? '</div>' : '</td></tr>';
         }
-        if ( $pagenow == 'edit-tags.php' ) $fields .= '</table>';
+        $fields .= wp_nonce_field( 'br_brand_fields_' . self::$taxonomy_name, 'br_brand_fields_nonce', false, false );
         return $fields;
     }
 
@@ -747,7 +858,12 @@ class BeRocket_product_brand extends BeRocket_Framework {
     }
 
     public function field_save( $term_id, $tt_id, $taxonomy ) {
-        if ( $taxonomy != self::$taxonomy_name ) return;
+        if ( $taxonomy !== self::$taxonomy_name || ! current_user_can( 'edit_term', $term_id ) ) return;
+        // Quick edit, imports and REST requests do not submit the extra fields.
+        if ( empty( $_POST['br_brand_fields_nonce'] ) ||
+            ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['br_brand_fields_nonce'] ) ), 'br_brand_fields_' . $taxonomy ) ) {
+            return;
+        }
         foreach ( $this->attributes as $name => $attribute ) {
             switch ( $attribute['type'] ) {
                 case 'image':
@@ -801,7 +917,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             }
         }
 
-        if ( empty( get_term_meta( $term_id, 'br_brand_order' ) ) ) {
+        if ( self::uses_custom_taxonomy() && ! metadata_exists( 'term', $term_id, 'br_brand_order' ) ) {
             add_term_meta( $term_id, 'br_brand_order', 0 );
         }
     }
@@ -819,13 +935,8 @@ class BeRocket_product_brand extends BeRocket_Framework {
         if( ! is_tax( self::$taxonomy_name ) ) {
             return;
         }
-		if ( ! get_query_var( self::$taxonomy_name ) && ! get_query_var( 'term' ) ) {
-			return;
-        }
-        $term_find = get_query_var( self::$taxonomy_name );
-        $term_find = empty( $term_find ) ? get_query_var( 'term' ) : $term_find;
-        $term = get_term_by( 'slug', $term_find, self::$taxonomy_name );
-        if( empty( $term ) ) {
+        $term = get_queried_object();
+        if ( ! $term instanceof WP_Term || self::$taxonomy_name !== $term->taxonomy ) {
             return;
         }
         $options = $this->get_option();
@@ -834,7 +945,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
         set_query_var( 'options', $options );
         set_query_var( 'brand_term', $term );
         set_query_var( 'brand_banner', get_term_meta( $term->term_id, 'brand_banner_url', true ) );
-        set_query_var( 'brand_thumbnail', get_term_meta( $term->term_id, 'brand_image_url', true ) );
+        set_query_var( 'brand_thumbnail', self::thumbnail_url( $term->term_id ) );
         set_query_var( 'brand_url', get_term_meta( $term->term_id, 'br_brand_url', true ) );
         set_query_var( 'tooltip', BeRocket_product_brand::get_tooltip( $term->term_id ) );
 
@@ -963,10 +1074,10 @@ class BeRocket_product_brand extends BeRocket_Framework {
                     'icon'  => 'cog',
                     'name' => __( 'Addons', 'brands-for-woocommerce' ),
                 ),
-                'License' => array(
-                    'icon' => 'unlock-alt',
-                    'name' => __( 'License', 'brands-for-woocommerce' ),
-                    'link' => admin_url( 'admin.php?page=berocket_account' )
+                'All Brands' => array(
+                    'icon' => 'tags',
+                    'name' => __( 'All Brands', 'brands-for-woocommerce' ),
+                    'link' => esc_url( admin_url( $this->brands_admin_path() ) ),
                 ),
             ),
             array(
@@ -992,6 +1103,13 @@ class BeRocket_product_brand extends BeRocket_Framework {
                             "value" => __( 'Clear', 'brands-for-woocommerce' ),
                         ),
                     ),
+                ),
+                'sync_brands' => array(
+                    'label' => __( 'Sync Brands', 'brands-for-woocommerce' ),
+                    'type'  => 'br_brands_sync',
+                    'name'  => 'sync_brands',
+                    'ui_full_width' => true,
+                    'value' => '',
                 ),
                 'shortcodes_explanation' => array(
                     "section"  => "shortcodes_explanation",
@@ -1249,11 +1367,16 @@ class BeRocket_product_brand extends BeRocket_Framework {
         );
         return $filter_type_array;
     }
+    private function brands_admin_path() {
+        return 'edit-tags.php?taxonomy=' . self::$taxonomy_name . '&post_type=product'
+            . ( self::uses_custom_taxonomy() ? '&menu=berocket_account' : '' );
+    }
+
     public function menu_order_sub_order($new_sub_order) {
         $new_sub_order[ 'br-product_brand' ][] = array(
             "<span class='berocket_admin_menu_custom_post_submenu'>" . __( 'All Brands', 'brands-for-woocommerce' ) . "</span>",
             'edit_posts',
-            'edit-tags.php?taxonomy=berocket_brand&post_type=product&menu=berocket_account',
+            $this->brands_admin_path(),
             'Brands',
         );
         return $new_sub_order;
@@ -1267,14 +1390,16 @@ class BeRocket_product_brand extends BeRocket_Framework {
     }
     function select_submenu($submenu_file) {
         if( $submenu_file == htmlentities('edit-tags.php?taxonomy=berocket_brand&post_type=product') ) {
-            return 'edit-tags.php?taxonomy=berocket_brand&post_type=product&menu=berocket_account';
+            return $this->brands_admin_path();
         }
         return $submenu_file;
     }
     function activation() {
         parent::activation();
-        $this->register_taxonomy();
-        flush_rewrite_rules();
+        if ( self::uses_custom_taxonomy() ) {
+            $this->register_taxonomy();
+            flush_rewrite_rules();
+        }
     }
 
     function options_to_update( $options ) {
@@ -1303,7 +1428,8 @@ class BeRocket_product_brand extends BeRocket_Framework {
         if ( version_compare( $brand_version, $this->info['version'], '>=' ) ) return;
 
         $this->plugin_version_check();
-        $terms = get_terms( 'berocket_brand', array( 'hide_empty' => false ) );
+        if ( ! self::uses_custom_taxonomy() ) return;
+        $terms = get_terms( self::$taxonomy_name, array( 'hide_empty' => false ) );
 
         $defaults = array_combine ( array_keys( $this->attributes ), array_column( $this->attributes, 'default' ) );
         foreach ( $terms as $term ) {
@@ -1477,7 +1603,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             wp_send_json_error( array( 'message' => __( 'Invalid brand.', 'brands-for-woocommerce' ) ), 400 );
         }
 
-        update_term_meta( $term_id, 'br_brand_order', $order );
+        update_term_meta( $term_id, self::order_meta_key(), $order );
         $this->clear_cache();
         wp_send_json_success();
     }
@@ -1493,7 +1619,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             $term_id = absint( str_replace( 'tag-', '', $term_id ) );
             $term = get_term( $term_id, self::$taxonomy_name );
             if ( ! $term instanceof WP_Term ) continue;
-            update_term_meta( $term_id, 'br_brand_order', $order );
+            update_term_meta( $term_id, self::order_meta_key(), $order );
         }
         $this->clear_cache();
         wp_send_json_success();
@@ -1537,7 +1663,8 @@ class BeRocket_product_brand extends BeRocket_Framework {
         if( ! empty($_REQUEST['value']) ) {
             $params['name__like'] = sanitize_text_field($_REQUEST['value']);
         }
-        $brands = json_encode( array_column( get_terms( $params ), 'name' ) );
+        $terms = get_terms( $params );
+        $brands = wp_json_encode( is_wp_error( $terms ) ? array() : array_column( $terms, 'name' ) );
 
         echo $brands;
         wp_die();

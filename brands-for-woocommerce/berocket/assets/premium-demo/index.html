@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" class="motion-compact-document">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeRocket storefront demo</title>
+  <link rel="stylesheet" href="demo.css?v=2">
+  <script src="demo.js?v=2" defer></script>
+</head>
+<body class="motion-page motion-compact">
+  <main class="motion-hero" aria-labelledby="motion-title">
+    <section class="motion-visual" data-scene="filters" aria-label="Interactive storefront demo">
+      <h1 id="motion-title" class="compact-title">Get shoppers to <span>the right product.</span></h1>
+      <div class="compact-scene">
+        <div class="stage-shadow" aria-hidden="true"></div>
+        <div class="phone-frame">
+          <div class="phone">
+            <div class="phone-screen">
+              <div class="phone-status" aria-hidden="true"><span>9:41</span><span class="phone-island"></span><span class="phone-battery"></span></div>
+              <div class="shop-header">
+                <span>FIELD SUPPLY</span>
+                <span class="icon shop-bag" aria-hidden="true"></span>
+              </div>
+              <div id="catalog-view">
+                <div class="shop-intro"><h2>Everyday gear</h2></div>
+                <div class="shop-filters" role="group" aria-label="Catalog filters">
+                  <button type="button" data-filter="sand" aria-pressed="false"><span class="sand-dot" aria-hidden="true"></span>Sand</button>
+                  <button type="button" data-filter="sneakers" aria-pressed="false">Sneakers</button>
+                  <button type="button" data-filter="budget" aria-pressed="false">Under $100</button>
+                </div>
+                <div class="results-bar">
+                  <span id="result-count" role="status">6 products</span>
+                  <button type="button" id="clear-filters" disabled>Clear</button>
+                </div>
+                <div class="product-grid" id="product-grid"></div>
+              </div>
+              <div class="product-view" id="product-view" hidden>
+                <button type="button" class="shop-back" id="back-to-shop"><span aria-hidden="true">&larr;</span> Shop</button>
+                <span class="product-photo photo-court" aria-hidden="true"></span>
+                <div class="detail-title">
+                  <h2>Court Low</h2>
+                  <span>$89</span>
+                </div>
+                <div class="product-tabs" role="tablist" aria-label="Product information">
+                  <button type="button" id="details-tab" role="tab" aria-selected="true" aria-controls="details-panel">Details</button>
+                  <button type="button" id="questions-tab" role="tab" aria-selected="false" aria-controls="questions-panel" tabindex="-1">Q&amp;A</button>
+                </div>
+                <div class="product-tab-panel" id="details-panel" role="tabpanel" aria-labelledby="details-tab" tabindex="0">
+                  <strong>Made for everyday</strong>
+                  <p>Soft sand suede and a cushioned sole.</p>
+                </div>
+                <div class="product-tab-panel product-tab-panel-questions" id="questions-panel" role="tabpanel" aria-labelledby="questions-tab" tabindex="0" hidden>
+                  <strong>Do they run true to size?</strong>
+                  <p>Yes. Choose your usual size.</p>
+                </div>
+              </div>
+              <span class="phone-home" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+        <div class="floating-preview floating-cap" data-product="cap" aria-hidden="true">
+          <span class="product-photo photo-cap"></span>
+          <span>Canvas Cap</span>
+        </div>
+        <div class="floating-preview floating-runner" data-product="trail" aria-hidden="true">
+          <span class="product-photo photo-trail"></span>
+          <span>Trail Runner</span>
+        </div>
+        <div class="match-callout" aria-hidden="true">
+          <span class="icon" aria-hidden="true">&#10003;</span>
+          <strong>1 matching product</strong>
+        </div>
+      </div>
+    </section>
+    <div class="motion-actions" role="group" aria-label="Premium demo actions">
+      <a class="motion-cta" href="https://berocket.com/plugins/" target="_blank" rel="noopener" aria-label="Browse BeRocket plugins">Browse plugins</a>
+      <button type="button" id="play-demo" class="motion-replay" data-playing-label="Pause" data-idle-label="Play"><span id="play-label">Play</span></button>
+    </div>
+  </main>
+  <template id="product-badges">
+    <span class="product-badge product-badge-new" hidden>New arrival</span>
+    <span class="product-badge product-badge-countdown" hidden>
+      <span>Offer ends in</span>
+      <span class="offer-countdown" role="timer">00:12</span>
+    </span>
+  </template>
+  <noscript>Enable JavaScript to try the store filters.</noscript>
+</body>
+</html>

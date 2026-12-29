@@ -1,0 +1,80 @@
+.br-brands-inspector .components-panel__body.is-opened {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.br-brands-inspector .components-panel__body.is-opened > .components-panel__body-title {
+    margin-bottom: 0;
+}
+.br-brands-dimension {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 82px;
+    gap: 10px;
+}
+.br-brands-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 4px 6px 4px 10px;
+    background: #f0f0f0;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+}
+.br-brands-choice button {
+    flex-shrink: 0;
+}
+.br-brands-block-preview {
+    display: flow-root;
+    overflow: hidden;
+}
+.br-brands-block-preview .br-brands-preview-note {
+    background: #f0f6fc;
+    border-left: 3px solid #2271b1;
+    color: #1d2327;
+    padding: 10px 14px;
+    font: 13px/1.5 system-ui, sans-serif;
+    margin: 0 0 12px;
+}
+.br-brands-block-preview img {
+    max-width: 100%;
+    height: auto;
+}
+.br-brands-block-preview .br-brands-product-list ul.products,
+.br-brands-block-preview .br_slick_slider {
+    display: grid;
+    grid-template-columns: repeat(var(--br-preview-columns), minmax(0, 1fr));
+    gap: 12px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.br-brands-block-preview .br-brands-product-list ul.products li.product {
+    width: auto;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.br-brands-block-preview .br-brands-product-list ul.products::before,
+.br-brands-block-preview .br-brands-product-list ul.products::after {
+    display: none;
+}
+.br-brands-block-preview .woocommerce-loop-product__title {
+    font-size: 1em;
+    margin-block: 0.5em;
+}
+.br-brands-block-preview .woocommerce-pagination ul {
+    display: flex;
+    gap: 0.75em;
+    list-style: none;
+    padding: 0;
+}
+/* Show one row of slides in the editor without running storefront autoplay. */
+.br-brands-block-preview .br_slick_slider,
+.br-brands-block-preview .br_product_list_slider ul.products {
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% + 12px) / var(--br-preview-columns) - 12px);
+    grid-template-columns: none;
+    overflow: hidden;
+}

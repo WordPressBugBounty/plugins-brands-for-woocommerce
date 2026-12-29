@@ -24,13 +24,13 @@ class BeRocket_import_export {
             $style_handle,
             plugins_url('../../assets/css/import-export.css', __FILE__),
             array(),
-            false
+            BeRocket_Framework::$framework_version
         );
         wp_register_script(
             $script_handle,
             plugins_url('../../assets/js/import-export.js', __FILE__),
             array('jquery'),
-            false,
+            BeRocket_Framework::$framework_version,
             true
         );
         wp_localize_script($script_handle, 'berocket_import_export', array(
@@ -38,6 +38,7 @@ class BeRocket_import_export {
             'text' => array(
                 'incorrect_data'        => __('Incorrect data', 'BeRocket_domain'),
                 'import_failed'         => __('Import failed', 'BeRocket_domain'),
+                'restore_failed'        => __('Could not restore the backup. Please try again.', 'BeRocket_domain'),
                 'link'                  => __('Link', 'BeRocket_domain'),
                 'leave_as_is'           => __('Leave as is', 'BeRocket_domain'),
                 'replace_site'          => __('Use same path on this site', 'BeRocket_domain'),
@@ -56,13 +57,26 @@ class BeRocket_import_export {
         wp_enqueue_style($style_handle);
         wp_enqueue_script($script_handle);
     }
-    public static function get_export() {
-        $nonce = $_GET['nonce'];
-        $result = wp_verify_nonce( $nonce, 'brfr_import_export' );
-        if( ! $result || ! current_user_can( 'manage_options' ) ) {
+    private static function request_string($request, $key) {
+        return isset($request[$key]) && is_string($request[$key]) ? wp_unslash($request[$key]) : '';
+    }
+    private static function authorize_request($request) {
+        if( ! current_user_can('manage_options') || ! wp_verify_nonce(self::request_string($request, 'nonce'), 'brfr_import_export') ) {
             wp_die( -1, 403 );
         }
-        $plugin_slug = sanitize_text_field($_GET['plugin']);
+        $plugin_slug = self::request_string($request, 'plugin');
+        if( $plugin_slug === '' || sanitize_text_field($plugin_slug) !== $plugin_slug ) {
+            wp_die( -1, 403 );
+        }
+        $plugin = apply_filters('brfr_plugin_get_instance_' . $plugin_slug, false);
+        if( ! ($plugin instanceof BeRocket_Framework) || ($plugin->info['plugin_name'] ?? null) !== $plugin_slug
+            || $plugin->import_export === false || ! current_user_can($plugin->option_page_capability()) ) {
+            wp_die( -1, 403 );
+        }
+        return $plugin_slug;
+    }
+    public static function get_export() {
+        $plugin_slug = self::authorize_request($_GET);
         echo json_encode(self::get_export_data($plugin_slug));
         wp_die();
     }
@@ -73,6 +87,7 @@ class BeRocket_import_export {
         $export = array();
         if( $plugin_instance !== FALSE && $plugin_instance->import_export !== FALSE ) {
             $export = self::export_generate($plugin_slug);
+            $settings_defaults = empty($export);
             if( $plugin_instance->import_export_posts !== FALSE ) {
                 $export_posts = array();
                 foreach($plugin_instance->import_export_posts as $post_name) {
@@ -87,6 +102,10 @@ class BeRocket_import_export {
             }
             $export = self::replace_plugin_url_with_token_in_settings($export, self::get_plugin_url($plugin_instance));
             $export['brfr_service'] = self::get_export_service_data($plugin_instance);
+            if( $settings_defaults && isset($export['import_custom_posts']) ) {
+                // Distinguish a full export with default options from older posts-only packages.
+                $export['brfr_service']['settings_defaults'] = true;
+            }
             $export['brfr_plugin_slug'] = $plugin_slug;
             $export['brfr_plugin_version'] = (string) $plugin_instance->info['version'];
         }
@@ -113,20 +132,42 @@ class BeRocket_import_export {
         }
         return '';
     }
-    public static function set_import() {
-        $nonce = $_POST['nonce'];
-        $result = wp_verify_nonce( $nonce, 'brfr_import_export' );
-        if( ! $result || ! current_user_can( 'manage_options' ) ) {
-            wp_die( -1, 403 );
+    protected static function has_valid_defaults_import_metadata($data, $plugin_slug) {
+        if( ($data['brfr_plugin_slug'] ?? null) !== $plugin_slug ) {
+            return false;
         }
-        $plugin_slug = sanitize_text_field($_POST['plugin']);
-        $data = stripslashes($_POST['data']);
+
+        $version = $data['brfr_plugin_version'] ?? null;
+        if( ! is_string($version) || ! preg_match('/\A[0-9]+(?:\.[0-9]+)*(?:-?[a-zA-Z][a-zA-Z0-9.-]*)?(?:\+[a-zA-Z0-9.-]+)?\z/', $version) ) {
+            return false;
+        }
+
+        $site_url = $data['brfr_service']['site_url'] ?? null;
+        $source = is_string($site_url) ? wp_parse_url($site_url) : false;
+        return ! empty($source['host']) && in_array($source['scheme'] ?? '', array('http', 'https'), true);
+    }
+    private static function valid_import_structure($data) {
+        if( ! is_array($data) || empty($data) ) {
+            return false;
+        }
+        foreach(array('brfr_service', 'import_custom_posts') as $key) {
+            if( array_key_exists($key, $data) && ! is_array($data[$key]) ) {
+                return false;
+            }
+        }
+        $service = $data['brfr_service'] ?? array();
+        return ( ! array_key_exists('site_url', $service) || is_string($service['site_url']) )
+            && ( ! array_key_exists('settings_defaults', $service) || is_bool($service['settings_defaults']) );
+    }
+    public static function set_import() {
+        $plugin_slug = self::authorize_request($_POST);
+        $data = self::request_string($_POST, 'data');
         if( empty($plugin_slug) || empty($data) ) {
             _e('Empty data', 'BeRocket_domain');
             wp_die();
         }
         $data = json_decode($data, true);
-        if( empty($data) ) {
+        if( ! self::valid_import_structure($data) ) {
             _e('Incorrect data', 'BeRocket_domain');
             wp_die();
         }
@@ -144,16 +185,28 @@ class BeRocket_import_export {
         if( $version_error !== '' ) {
             wp_send_json_error(array('message' => $version_error));
         }
+        $metadata_keys = array('brfr_service' => true, 'brfr_plugin_slug' => true, 'brfr_plugin_version' => true);
+        $restore_defaults = ($data['brfr_service']['settings_defaults'] ?? false) === true
+            || empty(array_diff_key($data, $metadata_keys));
+        if( $restore_defaults && ! self::has_valid_defaults_import_metadata($data, $plugin_slug) ) {
+            wp_send_json_error(array('message' => __('This data cannot be used for import', 'BeRocket_domain')));
+        }
+
         $import_version = $data['brfr_plugin_version'] ?? null;
         unset($data['brfr_plugin_slug'], $data['brfr_plugin_version']);
         $service_data = self::get_import_service_data($data);
         $service_data['current_plugin_url'] = self::get_plugin_url($plugin_instance);
         $data = self::replace_plugin_token_with_url_in_settings($data, $service_data['current_plugin_url']);
         $custom_posts_data = self::get_import_custom_posts_data($data);
+        $data = $plugin_instance->filter_transfer_settings($data);
+        if( ! self::allows_import_post_types($plugin_instance, $custom_posts_data) ) {
+            wp_send_json_error(array('message' => __('The import contains post types that do not belong to this plugin.', 'BeRocket_domain')));
+        }
         $links = self::collect_import_links($data, $custom_posts_data, $service_data);
         $import_token = self::store_import_package(array(
             'plugin_slug'        => $plugin_slug,
             'plugin_version'     => $import_version,
+            'defaults_only'      => $restore_defaults,
             'data'               => $data,
             'custom_posts_data'  => $custom_posts_data,
             'service_data'       => $service_data,
@@ -169,32 +222,22 @@ class BeRocket_import_export {
         ));
     }
     public static function confirm_import() {
-        $nonce = $_POST['nonce'];
-        $result = wp_verify_nonce( $nonce, 'brfr_import_export' );
-        if( ! $result || ! current_user_can( 'manage_options' ) ) {
-            wp_die( -1, 403 );
-        }
-        $plugin_slug = sanitize_text_field($_POST['plugin']);
-        $import_token = sanitize_text_field($_POST['import_token']);
+        $plugin_slug = self::authorize_request($_POST);
+        $import_token = sanitize_text_field(self::request_string($_POST, 'import_token'));
         $package = self::get_import_package($import_token);
         if( empty($plugin_slug) || empty($package) || empty($package['plugin_slug']) || $package['plugin_slug'] !== $plugin_slug ) {
             wp_send_json_error(array(
                 'message' => __('Import data expired. Please try again.', 'BeRocket_domain'),
             ));
         }
-        $link_actions = array();
-        if( ! empty($_POST['link_actions']) ) {
-            $link_actions = json_decode(stripslashes($_POST['link_actions']), true);
-            if( ! is_array($link_actions) ) {
-                $link_actions = array();
-            }
-        }
+        $link_actions = json_decode(self::request_string($_POST, 'link_actions'), true);
+        $link_actions = is_array($link_actions) ? $link_actions : array();
         $import_options = array(
             'delete_existing_custom_posts' => self::sanitize_custom_post_type_flags(
-                ! empty($_POST['delete_existing_custom_posts']) ? json_decode(stripslashes($_POST['delete_existing_custom_posts']), true) : array()
+                json_decode(self::request_string($_POST, 'delete_existing_custom_posts'), true)
             ),
             'custom_post_slug_strategies' => self::sanitize_custom_post_slug_strategies(
-                ! empty($_POST['custom_post_slug_strategies']) ? json_decode(stripslashes($_POST['custom_post_slug_strategies']), true) : array()
+                json_decode(self::request_string($_POST, 'custom_post_slug_strategies'), true)
             ),
         );
         $result = self::process_import_package($plugin_slug, $package, $link_actions, $import_options);
@@ -212,12 +255,7 @@ class BeRocket_import_export {
         wp_die();
     }
     public static function get_backups() {
-        $nonce = $_GET['nonce'];
-        $result = wp_verify_nonce( $nonce, 'brfr_import_export' );
-        if( ! $result || ! current_user_can( 'manage_options' ) ) {
-            wp_die( -1, 403 );
-        }
-        $plugin_slug = sanitize_text_field($_GET['plugin']);
+        $plugin_slug = self::authorize_request($_GET);
         $exist_ids = array();
         foreach(array('1', '2', '3') as $save_id) {
             $transient_option = get_transient('brfr_bckp_' . $plugin_slug . '_' . $save_id);
@@ -230,8 +268,8 @@ class BeRocket_import_export {
         }
         if( count($exist_ids) > 0 ) {
             usort($exist_ids, function($a, $b) { return $b['time'] <=> $a['time']; });
-            echo '<select name="backup">';
-            echo '<option value="0">' . __('-= Select backup to restore =-', 'BeRocket_domain') . '</option>';
+            echo '<select name="backup" id="brfr-backup">';
+            echo '<option value="0">' . esc_html__( 'Select a backup', 'BeRocket_domain' ) . '</option>';
             foreach($exist_ids as $exist_id) {
                 echo '<option value="'.$exist_id['id'].'">' . date('Y-m-d H:i:s', $exist_id['time']) . '</option>';
             }
@@ -240,26 +278,21 @@ class BeRocket_import_export {
         wp_die();
     }
     public static function restore_backups() {
-        $nonce = isset( $_POST['nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['nonce'] ) ) : '';
-        $result = wp_verify_nonce( $nonce, 'brfr_import_export' );
-        if( ! $result || ! current_user_can( 'manage_options' ) ) {
-            wp_die( -1, 403 );
-        }
-        $plugin_slug = isset( $_POST['plugin'] ) ? sanitize_text_field( wp_unslash( $_POST['plugin'] ) ) : '';
-        $backup_id = isset( $_POST['backup'] ) ? intval( $_POST['backup'] ) : 0;
-        if( ! in_array($backup_id, array(1, 2, 3), true) || empty($plugin_slug) ) {
+        $plugin_slug = self::authorize_request($_POST);
+        $backup_id = self::request_string($_POST, 'backup');
+        if( ! in_array($backup_id, array('1', '2', '3'), true) || empty($plugin_slug) ) {
             echo 'Incorrect data';
             wp_die();
         }
         $backup = get_transient('brfr_bckp_' . $plugin_slug . '_' . $backup_id);
         $plugin_instance = apply_filters('brfr_plugin_get_instance_' . $plugin_slug, FALSE);
         if( $plugin_instance === FALSE || $plugin_instance->import_export === FALSE || ! is_array($backup) || empty($backup['import_export_date']) ) {
-            echo 'Backup cannot be used for plugin: ' . $plugin_slug . ' ID: ' . $backup_id;
+            echo 'Backup cannot be used for plugin: ' . esc_html($plugin_slug) . ' ID: ' . $backup_id;
             wp_die();
         }
-        if( isset($backup['export_data']) ) {
-            $data = json_decode($backup['export_data'], true);
-            if( ! is_array($data) || empty($data['brfr_plugin_slug']) || $data['brfr_plugin_slug'] !== $plugin_slug ) {
+        if( array_key_exists('export_data', $backup) ) {
+            $data = is_string($backup['export_data']) ? json_decode($backup['export_data'], true) : null;
+            if( ! self::valid_import_structure($data) || ($data['brfr_plugin_slug'] ?? null) !== $plugin_slug ) {
                 echo 'Invalid backup data';
                 wp_die();
             }
@@ -278,11 +311,11 @@ class BeRocket_import_export {
                 'custom_posts_data' => $custom_posts_data,
                 'service_data' => $service_data,
             ), array(), array('restore_backup' => true));
-            echo empty($result['success']) ? $result['message'] : 'OK';
+            echo empty($result['success']) ? esc_html($result['message']) : 'OK';
         } else {
             // Backups created before the export format change contain only plugin options.
             unset($backup['import_export_date']);
-            $import = $plugin_instance->save_settings_callback( $backup );
+            $import = $plugin_instance->sanitize_imported_settings($backup, $backup);
             update_option($plugin_instance->values['settings_name'], $import);
             echo 'OK';
         }
@@ -291,72 +324,26 @@ class BeRocket_import_export {
     public static function account_form($plugin_info) {
         $nonce = wp_create_nonce('brfr_import_export');
         do_action('berocket_enqueue_media');
-        ?><div><span class="brfr_import_export_open button"><?php _e('Import/Export', 'BeRocket_domain') ?></span></div>
-    <div class="brfr_import_export_block" style="display: none;">
-        <form class="brfr_import_export_form">
-            <h3><?php _e('Import/Export', 'BeRocket_domain') ?></h3>
-            <div class="brfr_import_result notice is-dismissible" role="status" style="display:none;"><p></p><button type="button" class="notice-dismiss brfr_import_result_dismiss"><span class="screen-reader-text"><?php _e('Dismiss notice', 'BeRocket_domain') ?></span></button></div>
-            <input name="action" type="hidden" value="brfr_set_import_settings">
-            <input name="nonce" type="hidden" value="<?php echo $nonce; ?>">
-            <select class="brfr_import_export_form_plugin" name="plugin">
-                <?php
-                if( is_array($plugin_info) ) {
-                    foreach($plugin_info as $plugin_info_single) {
-                        $plugin_instance = apply_filters('brfr_plugin_get_instance_' . $plugin_info_single['plugin_name'], FALSE);
-                        if( $plugin_instance !== FALSE && $plugin_instance->import_export !== FALSE ) {
-                            echo "<option value='{$plugin_info_single['plugin_name']}'>{$plugin_info_single['norm_name']}</option>";
-                        }
-                    }
-                }
-                ?>
-            </select>
-            <div class="brfr_export_all">
-                <h3><?php _e('EXPORT', 'BeRocket_domain') ?></h3>
-                <div class="brfr_export_wrap">
-                    <div class="brapf_export_loading" style="display:none;"><i class="fa fa-spinner fa-spin"></i></div>
-                    <textarea class="brfr_export" readonly></textarea>
-                </div>
-            </div>
-            <div class="brfr_import_all">
-                <h3><?php _e('IMPORT', 'BeRocket_domain') ?></h3>
-                <div class="brfr_import_wrap">
-                    <div class="brapf_import_loading" style="display:none;"><i class="fa fa-spinner fa-spin"></i></div>
-                    <textarea name="data" class="brfr_import"></textarea>
-                </div>
-                <button class="button brfr_import_send"><?php _e('Import', 'BeRocket_domain') ?></button>
-            </div>
-            <div class="brfr_import_links_step" style="display:none;">
-                <h4><?php _e('Review links before import', 'BeRocket_domain') ?></h4>
-                <div class="brfr_import_links_notice"></div>
-                <div class="brfr_import_links_list"></div>
-                <div class="brfr_import_links_actions">
-                    <button type="button" class="button button-primary brfr_import_confirm"><?php _e('Confirm import', 'BeRocket_domain') ?></button>
-                    <button type="button" class="button brfr_import_cancel"><?php _e('Cancel', 'BeRocket_domain') ?></button>
-                </div>
-            </div>
-        </form>
-        <div class="brfr_backup_all">
-            <form class="brfr_backup_form" style="display: none;">
-                <input name="action" type="hidden" value="brfr_restore_import_backups">
-                <input name="nonce" type="hidden" value="<?php echo $nonce; ?>">
-                <h3></h3>
-                <div class="brfr_backup_form_select"></div>
-                <button class="button brfr_backup_form_send"><?php _e('Restore', 'BeRocket_domain') ?></button>
-                <i class="fa fa-spinner fa-spin" style="display:none;"></i>
-                <i class="fa fa-check" style="display:none;"></i>
-            </form>
-        </div>
-    </div><?php
+        $plugins = array();
+        foreach ( (array) $plugin_info as $plugin ) {
+            $instance = apply_filters( 'brfr_plugin_get_instance_' . $plugin['plugin_name'], false );
+            if ( $instance !== false && $instance->import_export !== false ) {
+                $plugins[ $plugin['plugin_name'] ] = $plugin['norm_name'];
+            }
+        }
+        include __DIR__ . '/../../templates/settings/v2/import-export.php';
     }
     public static function export_generate($plugin_slug) {
         $plugin_slug = sanitize_text_field($plugin_slug);
         $plugin_instance = apply_filters('brfr_plugin_get_instance_' . $plugin_slug, FALSE);
         if( $plugin_instance != FALSE && $plugin_instance->import_export !== FALSE ) {
-            $current_option = $plugin_instance->get_option();
+            $current_option = $plugin_instance->filter_transfer_settings($plugin_instance->get_option());
             $default_option = $plugin_instance->defaults;
             $export = self::check_settings_remove($current_option, $default_option, $plugin_instance->import_export);
+            // Include explicit empty scripts before applying the plugin's export exclusions.
+            $export = $plugin_instance->copy_transfer_scripts($export, $current_option);
             $export = self::type_check_export($export, $plugin_instance->import_export, $current_option);
-            return $export;
+            return $plugin_instance->filter_transfer_settings($export);
         }
         return array();
     }
@@ -393,7 +380,9 @@ class BeRocket_import_export {
         $plugin_instance = apply_filters('brfr_plugin_get_instance_' . $plugin_slug, FALSE);
         if( $plugin_instance != FALSE && $plugin_instance->import_export !== FALSE ) {
             $default_option = $plugin_instance->defaults;
+            $options = $plugin_instance->filter_transfer_settings($options);
             $import = self::check_settings_create($options, $default_option);
+            $import = $plugin_instance->copy_transfer_scripts($import, $options);
             $import = self::type_check_import($import, $plugin_instance->import_export, $import);
             return $import;
         }
@@ -426,16 +415,20 @@ class BeRocket_import_export {
                 $post_strategy = self::get_custom_post_slug_strategy($post_slug, $source_post_id, $import_settings);
                 $post_data = self::get_import_post_data($post_slug, $source_post_id, $post_option, array(
                     'custom_post_slug_strategy' => $post_strategy,
+                    'restore_backup' => ! empty($import_settings['restore_backup']),
                 ));
                 $target_post_id = false;
                 if( $post_strategy !== 'create_new' && ! empty($post_data['post_name']) ) {
                     $target_post_id = self::get_post_by_slug($post_data['post_name'], $post_slug);
                 }
                 if( ! empty($target_post_id) ) {
-                    $post_data['ID'] = $target_post_id;
-                    $updated_post_id = wp_update_post($post_data, true);
-                    $target_post_id = $updated_post_id;
-                } else {
+                    if( get_post_type($target_post_id) === $post_slug && current_user_can('edit_post', $target_post_id) ) {
+                        $post_data['ID'] = $target_post_id;
+                        $target_post_id = wp_update_post($post_data, true);
+                    } else {
+                        $target_post_id = false;
+                    }
+                } elseif( self::can_create_import_posts($post_slug) ) {
                     if( $post_strategy === 'create_new' ) {
                         unset($post_data['post_name']);
                     }
@@ -492,14 +485,19 @@ class BeRocket_import_export {
                 if( $post_order !== null && is_scalar($post_order) ) {
                     update_post_meta($target_post_id, 'berocket_post_order', (int) $post_order);
                 }
-                $post_request_existed = array_key_exists($post_instance->post_name, $_POST);
-                $previous_post_request = ( $post_request_existed ? $_POST[$post_instance->post_name] : null );
-                $_POST[$post_instance->post_name] = $import;
-                $post_instance->wc_save_product_without_check($target_post_id, get_post($target_post_id));
-                if( $post_request_existed ) {
-                    $_POST[$post_instance->post_name] = $previous_post_request;
-                } else {
-                    unset($_POST[$post_instance->post_name]);
+                $request_keys = array($post_instance->post_name, 'berocket_copy_from_custom_post');
+                $previous_post_request = array_intersect_key($_POST, array_flip($request_keys));
+                $_POST[$post_instance->post_name] = wp_slash($import);
+                unset($_POST['berocket_copy_from_custom_post']);
+                try {
+                    self::save_preserving_import_encoding(function() use ($post_instance, $target_post_id) {
+                        $post_instance->wc_save_product_without_check($target_post_id, get_post($target_post_id));
+                    });
+                } finally {
+                    foreach($request_keys as $request_key) {
+                        unset($_POST[$request_key]);
+                    }
+                    $_POST += $previous_post_request;
                 }
             }
         }
@@ -528,7 +526,9 @@ class BeRocket_import_export {
             'post_name'  => $post_name,
         );
         if( array_key_exists(self::POST_CONTENT_KEY, $settings) && is_scalar($settings[self::POST_CONTENT_KEY]) ) {
-            $post_data['post_content'] = (string) $settings[self::POST_CONTENT_KEY];
+            $content = (string) $settings[self::POST_CONTENT_KEY];
+            $post_data['post_content'] = ! empty($import_settings['restore_backup']) && current_user_can('unfiltered_html')
+                ? $content : wp_kses_post($content);
         }
 
         return $post_data;
@@ -566,10 +566,47 @@ class BeRocket_import_export {
             )));
         }
     }
+    private static function allows_import_post_types($plugin_instance, $custom_posts_data) {
+        $allowed_types = (array) ($plugin_instance->import_export_posts ?? array());
+        foreach($custom_posts_data as $post_type => $posts) {
+            if( ! in_array($post_type, $allowed_types, true) || ! is_array($posts) || empty($posts) ) {
+                return false;
+            }
+            $post_instance = apply_filters('brfr_custom_post_get_instance_' . $post_type, false);
+            if( ! $post_instance || $post_instance->import_export === false ) {
+                return false;
+            }
+            foreach($posts as $settings) {
+                if( ! is_array($settings) ) {
+                    return false;
+                }
+                foreach(array('brfr_import_slug', 'brfr_import_title', self::POST_CONTENT_KEY, self::POST_ORDER_KEY) as $key) {
+                    if( isset($settings[$key]) && ! is_scalar($settings[$key]) ) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    private static function can_create_import_posts($post_type) {
+        $post_type_object = get_post_type_object($post_type);
+        return $post_type_object
+            && current_user_can($post_type_object->cap->create_posts)
+            && current_user_can($post_type_object->cap->publish_posts);
+    }
     public static function process_import_package($plugin_slug, $package, $link_actions = array(), $import_options = array()) {
         self::$import_warnings = array();
         self::$import_post_id_map = array();
         $plugin_slug = sanitize_text_field($plugin_slug);
+        if( ! is_array($package) || (array_key_exists('plugin_slug', $package) && $package['plugin_slug'] !== $plugin_slug) ) {
+            return array('success' => false, 'message' => __('This data cannot be used for import', 'BeRocket_domain'));
+        }
+        foreach(array('data', 'custom_posts_data', 'service_data') as $key) {
+            if( array_key_exists($key, $package) && ! is_array($package[$key]) ) {
+                return array('success' => false, 'message' => __('This data cannot be used for import', 'BeRocket_domain'));
+            }
+        }
         $plugin_instance = apply_filters('brfr_plugin_get_instance_' . $plugin_slug, FALSE);
         if( $plugin_instance === FALSE || $plugin_instance->import_export === FALSE ) {
             return array(
@@ -584,38 +621,54 @@ class BeRocket_import_export {
         if( $version_error !== '' ) {
             return array('success' => false, 'message' => $version_error);
         }
-        $data = ( ! empty($package['data']) && is_array($package['data']) ? $package['data'] : array() );
-        $custom_posts_data = ( ! empty($package['custom_posts_data']) && is_array($package['custom_posts_data']) ? $package['custom_posts_data'] : array() );
-        $service_data = ( ! empty($package['service_data']) && is_array($package['service_data']) ? $package['service_data'] : array() );
+        $data = $package['data'] ?? array();
+        $custom_posts_data = $package['custom_posts_data'] ?? array();
+        if( ! self::allows_import_post_types($plugin_instance, $custom_posts_data) ) {
+            return array('success' => false, 'message' => __('The import contains post types that do not belong to this plugin.', 'BeRocket_domain'));
+        }
+        $service_data = $package['service_data'] ?? array();
         $import_options = array_merge(array(
             'delete_existing_custom_posts' => array(),
             'custom_post_slug_strategies' => array(),
         ), ( is_array($import_options) ? $import_options : array() ));
         $import_options['delete_existing_custom_posts'] = self::sanitize_custom_post_type_flags($import_options['delete_existing_custom_posts']);
         $import_options['custom_post_slug_strategies'] = self::sanitize_custom_post_slug_strategies($import_options['custom_post_slug_strategies']);
-        $data = self::apply_link_actions_to_settings($data, $link_actions, $service_data);
-        $custom_posts_data = self::apply_link_actions_to_settings($custom_posts_data, $link_actions, $service_data);
+        if( is_array($link_actions) && $link_actions ) {
+            $links = self::collect_import_links($data, $custom_posts_data, $service_data);
+            $link_actions = array_intersect_key($link_actions, array_column($links, null, 'url'));
+            $data = self::apply_link_actions_to_settings($data, $link_actions, $service_data);
+            $custom_posts_data = self::apply_link_actions_to_settings($custom_posts_data, $link_actions, $service_data);
+        }
         $has_custom_posts = ! empty($custom_posts_data);
-        if( empty($data) && ! $has_custom_posts && empty($import_options['restore_backup']) ) {
+        $restore_defaults = ($package['defaults_only'] ?? false) === true;
+        $import_settings = ! empty($data) || $restore_defaults || ! empty($import_options['restore_backup']);
+        if( ! $import_settings && ! $has_custom_posts ) {
             return array(
                 'success' => false,
                 'message' => __('This data cannot be used for import', 'BeRocket_domain'),
             );
         }
 
-        self::backup_plugin_options($plugin_slug, $plugin_instance);
-        if( $has_custom_posts ) {
-            foreach($custom_posts_data as $post_name => $posts_data) {
-                if( ! empty($import_options['delete_existing_custom_posts'][sanitize_key($post_name)]) ) {
-                    self::delete_existing_custom_posts(array($post_name));
-                }
+        $types_to_replace = array_intersect_key(array_filter($import_options['delete_existing_custom_posts']), $custom_posts_data);
+        foreach($types_to_replace as $post_type => $replace) {
+            if( ! self::can_create_import_posts($post_type) ) {
+                return array('success' => false, 'message' => __('You do not have permission to replace posts of this type.', 'BeRocket_domain'));
             }
+        }
+        $backup_saved = self::backup_plugin_options($plugin_slug, $plugin_instance);
+        if( $types_to_replace && ! $backup_saved ) {
+            return array('success' => false, 'message' => __('Could not save a backup before replacing existing posts.', 'BeRocket_domain'));
+        }
+        if( $has_custom_posts ) {
+            self::delete_existing_custom_posts(array_keys($types_to_replace));
             self::reserve_import_custom_posts($custom_posts_data, $import_options);
             self::hydrate_import_custom_posts($custom_posts_data);
         }
-        if( ! empty($data) || ! empty($import_options['restore_backup']) ) {
+        if( $import_settings ) {
             $import = self::import_generate($plugin_slug, $data);
-            $import = $plugin_instance->save_settings_callback( $import );
+            $import = self::save_preserving_import_encoding(function() use ($plugin_instance, $import, $data) {
+                return $plugin_instance->sanitize_imported_settings($import, $data);
+            });
             update_option($plugin_instance->values['settings_name'], $import);
         }
 
@@ -703,8 +756,10 @@ class BeRocket_import_export {
             return $result;
         }
         foreach($flags as $post_type => $flag) {
-            $post_type = sanitize_key($post_type);
-            $result[$post_type] = ! empty($flag);
+            if( ! is_string($post_type) || $post_type === '' || sanitize_key($post_type) !== $post_type ) {
+                continue;
+            }
+            $result[$post_type] = in_array($flag, array(true, 1, '1'), true);
         }
         return $result;
     }
@@ -725,7 +780,7 @@ class BeRocket_import_export {
                 $title = '';
                 if( ! empty($post_settings['brfr_import_title']) ) {
                     $title = $post_settings['brfr_import_title'];
-                } elseif( ! empty($post_settings['text']) ) {
+                } elseif( ! empty($post_settings['text']) && is_scalar($post_settings['text']) ) {
                     $title = $post_settings['text'];
                 } else {
                     $title = sprintf(__('Imported %1$s #%2$s', 'BeRocket_domain'), $post_type, $post_id);
@@ -809,17 +864,27 @@ class BeRocket_import_export {
         return $settings;
     }
     public static function get_link_replacement($original_url, $action_data = array(), $service_data = array()) {
-        $action = ( ! empty($action_data['action']) ? $action_data['action'] : 'keep' );
-        switch($action) {
+        if( ! is_array($action_data) || ! is_string($action_data['action'] ?? null) ) {
+            return false;
+        }
+        switch($action_data['action']) {
             case 'replace_site':
-                return self::build_current_site_url($original_url, ( ! empty($service_data['site_url']) ? $service_data['site_url'] : '' ));
+                $source = $service_data['site_url'] ?? '';
+                if( ! is_string($source) ) {
+                    return false;
+                }
+                $replacement = self::build_current_site_url($original_url, $source);
+                break;
             case 'media':
             case 'custom':
-                return ( ! empty($action_data['replacement']) ? esc_url_raw($action_data['replacement']) : false );
+                $replacement = $action_data['replacement'] ?? '';
+                break;
             case 'keep':
             default:
                 return false;
         }
+        $url = berocket_sanitize_setting_url($replacement);
+        return $url !== '' ? $url : false;
     }
     public static function build_current_site_url($url, $site_url = '') {
         $url = trim((string) $url);
@@ -863,7 +928,7 @@ class BeRocket_import_export {
     }
     public static function get_import_service_data(&$data) {
         $service_data = array();
-        if( is_array($data) && ! empty($data['brfr_service']) && is_array($data['brfr_service']) ) {
+        if( is_array($data) && isset($data['brfr_service']) && is_array($data['brfr_service']) ) {
             $service_data = $data['brfr_service'];
             unset($data['brfr_service']);
         }
@@ -875,8 +940,8 @@ class BeRocket_import_export {
     }
     public static function get_import_custom_posts_data(&$data) {
         $custom_posts_data = array();
-        if( is_array($data) && ! empty($data['import_custom_posts']) && is_array($data['import_custom_posts']) ) {
-            $custom_posts_data = $data['import_custom_posts'];
+        if( is_array($data) && array_key_exists('import_custom_posts', $data) ) {
+            $custom_posts_data = is_array($data['import_custom_posts']) ? $data['import_custom_posts'] : array();
             unset($data['import_custom_posts']);
         }
 
@@ -982,9 +1047,13 @@ class BeRocket_import_export {
         return get_transient(self::get_import_transient_name($import_token));
     }
     public static function backup_plugin_options($plugin_slug, $plugin_instance) {
+        $export_data = json_encode(self::get_export_data($plugin_slug, $plugin_instance));
+        if( $export_data === false ) {
+            return false;
+        }
         $backup = array(
             'import_export_date' => microtime(true),
-            'export_data' => json_encode(self::get_export_data($plugin_slug, $plugin_instance)),
+            'export_data' => $export_data,
         );
         $save_id_use = '1';
         $save_id_time = false;
@@ -998,7 +1067,7 @@ class BeRocket_import_export {
                 $save_id_time = $transient_option['import_export_date'];
             }
         }
-        set_transient( 'brfr_bckp_' . $plugin_slug . '_' . $save_id_use, $backup, 30 * DAY_IN_SECONDS );
+        return set_transient( 'brfr_bckp_' . $plugin_slug . '_' . $save_id_use, $backup, 30 * DAY_IN_SECONDS );
     }
     public static function delete_existing_custom_posts($post_types = array()) {
         if( ! is_array($post_types) ) {
@@ -1020,7 +1089,7 @@ class BeRocket_import_export {
                 continue;
             }
             foreach($post_ids as $post_id) {
-                if( current_user_can('delete_post', $post_id) ) {
+                if( get_post_type($post_id) === $post_type && current_user_can('delete_post', $post_id) ) {
                     wp_delete_post($post_id, true);
                 }
             }
@@ -1034,22 +1103,42 @@ class BeRocket_import_export {
 
         return untrailingslashit($url);
     }
+    protected static function save_preserving_import_encoding($save) {
+        $preserve_encoding = static function() { return true; };
+        add_filter('berocket_sanitize_array_preserve_percent_encoding', $preserve_encoding);
+        try {
+            return $save();
+        } finally {
+            remove_filter('berocket_sanitize_array_preserve_percent_encoding', $preserve_encoding);
+        }
+    }
     public static function check_settings_create($option, $default) {
         if( is_array($option) && is_array($default) ) {
             foreach( $option as $key => $value ) {
-                $key = sanitize_text_field($key);
+                if( is_string($key) ) {
+                    $key = trim(wp_strip_all_tags(wp_check_invalid_utf8($key), true));
+                }
                 if( isset( $default[$key] ) && is_array($value) && is_array($default[$key]) ) {
                     $default[$key] = self::check_settings_create($value, $default[$key]);
                 } elseif( is_array($value) ) {
                     $default[$key] = self::check_settings_create($value, array());
                 } else {
-                    $default[$key] = sanitize_textarea_field($value);
+                    $default[$key] = self::sanitize_import_value($value);
                 }
             }
         } else {
             $default = $option;
         }
         return $default;
+    }
+    protected static function sanitize_import_value($value) {
+        $value = is_scalar($value) ? wp_check_invalid_utf8((string) $value) : '';
+        if( strpos($value, '<') !== false ) {
+            // Drop script and style contents before passing through allowed formatting.
+            $value = preg_replace('@<(script|style)[^>]*?>.*?</\1>@si', '', $value);
+            $value = wp_kses_post($value);
+        }
+        return trim($value);
     }
     public static function check_settings_remove($option, $default, $types = array()) {
         $new_option = array();
@@ -1102,7 +1191,7 @@ class BeRocket_import_export {
         return $export;
     }
 
-    public static function type_check_export($options, $types = array(), $context_options = false) {
+    public static function type_check_export($options, $types = array(), $context_options = false, $remove_only = false) {
         if( ! is_array($options) || ! is_array($types) ) {
             return $options;
         }
@@ -1116,6 +1205,9 @@ class BeRocket_import_export {
             foreach(self::get_matching_setting_keys($options, $schema_key) as $key) {
                 $resolved_type = self::resolve_type_config($type, $key, $options, 'export', $context_options);
                 if( isset($resolved_type['export_type']) ) {
+                    if( $remove_only && $resolved_type['export_type'] !== 'remove' ) {
+                        continue;
+                    }
                     $original_value = $options[$key];
                     switch($resolved_type['export_type']) {
                         case 'remove':
@@ -1148,7 +1240,7 @@ class BeRocket_import_export {
                         );
                     }
                 } else {
-                    $options[$key] = self::type_check_export($options[$key], $resolved_type, $context_options);
+                    $options[$key] = self::type_check_export($options[$key], $resolved_type, $context_options, $remove_only);
                 }
             }
         }

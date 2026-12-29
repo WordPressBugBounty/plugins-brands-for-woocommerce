@@ -1537,7 +1537,7 @@ if( ! class_exists( 'berocket_admin_notices_rate_stars' ) ) {
                 foreach($plugins as $plugin) {
                     if( $plugin['id'] == $plugin_id ) {
                         $html = '<div class="berocket_rate_plugin berocket-rate-stars-block berocket-rate-stars-plugin-page-'.$plugin['id'].'">
-                            <h3>'.__('May we ask you to give us a 5-star feedback?', 'BeRocket_domain').'</h3>
+                            <h3>'.esc_html__( 'Help us', 'BeRocket_domain' ).'</h3>
                             <a class="berocket_rate_close brfirst"
                                 data-plugin="'.$plugin['id'].'"
                                 data-action="berocket_rate_stars_close"
@@ -1548,7 +1548,7 @@ if( ! class_exists( 'berocket_admin_notices_rate_stars' ) ) {
                                 data-thanks_html=\'<picture><source type="image/webp" srcset="'.plugin_dir_url( __FILE__ ).'../assets/images/Thank-you.webp" alt="Feature Request"><img src="https://berocket.com/images/plugin/Thank-you.png" style="max-width: 100%;" alt="Feature Request"></picture><h3 class="berocket_thank_you_rate_us">'.__('Each good feedback is very important for plugin growth', 'BeRocket_domain').'</h3>\'
                                 href="https://wordpress.org/support/plugin/'.$plugin['free_slug'].'/reviews/?filter=5#new-post"
                                 target="_blank">'.__('Ok, you deserved it', 'BeRocket_domain').'</a>
-                                <p>'.__('Support the plugin by setting good feedback.<br>We really need this.', 'BeRocket_domain').'</p>
+                                <p>'.esc_html__( 'Leave a 5-star feedback. It helps the plugin grow.', 'BeRocket_domain' ).'</p>
                         </div>
                         <style>
                         .berocket_rate_plugin {
@@ -1780,7 +1780,7 @@ if( ! class_exists( 'berocket_admin_notices_rate_stars' ) ) {
         }
 
         function show_ad_above_admin_settings($plugin_version_capability, $cur_plugin) {
-            if( $plugin_version_capability < 10 ) {
+            if ( berocket_has_premium( $cur_plugin->info ) && $plugin_version_capability < 10 && empty( $cur_plugin->values['show_plugin_recommendations'] ) ) {
 	            $plugin = self::get_plugin_data($cur_plugin->info['id']);
 	            if( $plugin === false ) {
 		            $plugin = self::get_plugin_data( 1 );

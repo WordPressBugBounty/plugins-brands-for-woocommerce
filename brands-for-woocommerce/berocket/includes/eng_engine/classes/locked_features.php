@@ -595,6 +595,9 @@ class LockedFeatures extends Messaging {
 			case 'watermarks':
 				$plugin_name = 'image_watermark';
 				break;
+			case 'gridlist':
+				$plugin_name = 'list_grid';
+				break;
 		}
 
 		return $plugin_name;

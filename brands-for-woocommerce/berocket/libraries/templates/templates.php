@@ -32,24 +32,45 @@ if ( ! class_exists('BeRocket_framework_templates') ) {
         }
 
         function load_template() {
-            if ( ! empty( $this->options[ 'template' ] ) ) {
-                if( file_exists($this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . $this->options[ 'template' ]) ) {
-                    include_once( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . $this->options[ 'template' ] );
+            $template = $this->options['template'] ?? '';
+            if ( ! is_string( $template ) || $template === '' ) {
+                return;
+            }
+            foreach ( $this->get_templates() as $available ) {
+                if ( str_replace( '\\', '/', $available ) === str_replace( '\\', '/', $template ) ) {
+                    $path = $this->get_template_path( $available );
+                    if ( $path !== false ) {
+                        include_once $path;
+                    }
+                    return;
                 }
             }
         }
 
+        private function get_template_path( $template ) {
+            $directory = realpath( $this->info['plugin_dir'] . '/style_templates' );
+            if ( $directory === false ) {
+                return false;
+            }
+            $path = realpath( $directory . str_replace( '\\', DIRECTORY_SEPARATOR, $template ) );
+            if ( $path === false || strpos( $path, $directory . DIRECTORY_SEPARATOR ) !== 0
+                || pathinfo( $path, PATHINFO_EXTENSION ) !== 'php' || ! is_file( $path ) ) {
+                return false;
+            }
+            return $path;
+        }
+
         function get_templates() {
             $template_files = array();
-            if ( is_dir( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR ) ) {
-                foreach ( glob( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . DIRECTORY_SEPARATOR . '*.php' ) as $filename ) {
-                    $template_files[] = str_replace( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates', '', $filename );
+            $directory = rtrim( $this->info['plugin_dir'], '/\\' ) . '/style_templates';
+            if ( is_dir( $directory ) ) {
+                foreach ( glob( $directory . '/*.php' ) ?: array() as $filename ) {
+                    $template_files[] = '/' . basename( $filename );
                 }
-                foreach ( glob( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR ) as $path ) {
+                foreach ( glob( $directory . '/*', GLOB_ONLYDIR ) ?: array() as $path ) {
                     $dir_name = basename( $path );
-                    $filename = $path . DIRECTORY_SEPARATOR . $dir_name . '.php';
-                    if ( file_exists( $filename ) ) {
-                        $template_files[] = str_replace( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates', '', $filename );
+                    if ( is_file( $path . '/' . $dir_name . '.php' ) ) {
+                        $template_files[] = '/' . $dir_name . '/' . $dir_name . '.php';
                     }
                 }
             }
@@ -66,8 +87,9 @@ if ( ! class_exists('BeRocket_framework_templates') ) {
         function get_templates_info() {
             $templates = $this->get_templates();
             foreach ( $templates as $template ) {
-                if( file_exists($this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . $template) ) {
-                    include_once( $this->info[ 'plugin_dir' ] . DIRECTORY_SEPARATOR . 'style_templates' . $template );
+                $path = $this->get_template_path( $template );
+                if ( $path !== false ) {
+                    include_once $path;
                 }
             }
             $template_info = apply_filters( 'berocket_templates_info_' . $this->hook_name, array() );
@@ -115,7 +137,8 @@ if ( ! class_exists('BeRocket_framework_templates') ) {
             );
 
             foreach ( $templates_info as $template_i => $template_info ) {
-                $checked = isset( $options[ 'template' ] ) && $template_info[ 'template_file' ] == $options[ 'template' ];
+                $checked = isset($options['template']) && is_string($options['template'])
+                    && str_replace('\\', '/', $template_info['template_file']) === str_replace('\\', '/', $options['template']);
                 $html_array = array(
                     'open_label'    => '<label class="berocket_template_label" id="berocket_template_label_' . $template_i . '">',
                     'input'         => '<input autocomplete="off" class="berocket_template_is_active" name="' . $settings_name . '[template]" type="radio" value="' . $template_info[ 'template_file' ] . '"' . ( $checked ? ' checked' : '' ) . '>',
@@ -158,7 +181,7 @@ if ( ! class_exists('BeRocket_framework_templates') ) {
 
             if ( ! empty( $template_info[ 'paid' ] ) && ( empty( $plugin_version_capability ) || $plugin_version_capability < 10 ) ) {
                 $html = '<i class="berocket_template_paid_sign fa fa-lock"></i>';
-                if ( ! empty( $this->values['premium_slug'] ) ) {
+                if ( berocket_has_premium( $this->info ) && ! empty( $this->values['premium_slug'] ) ) {
                     $meta_data = '?utm_source=plugin&utm_medium=settings&utm_campaign=upgrade&utm_content=templates&utm_term='.($this->info['plugin_sku'] ?? $this->info['plugin_name']);
                     $html .= '<div class="berocket_template_paid_get"><a target="_blank" href="https://berocket.com/' . $this->values[ 'premium_slug' ] . $meta_data . '"><span>
                 <i class="fa fa-star" aria-hidden="true"></i><i class="fa fa-star" aria-hidden="true"></i><i class="fa fa-star" aria-hidden="true"></i>

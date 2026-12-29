@@ -42,6 +42,12 @@ if( ! class_exists('BeRocket_conditions') ) {
             if( ! isset($value) || ! is_array($value) ) {
                 $value = array();
             }
+            if ( ! isset( $additional['ui_version'] ) && is_callable( array( 'BeRocket_Framework', 'post_editor_settings_plugin' ) ) ) {
+                $plugin = BeRocket_Framework::post_editor_settings_plugin();
+                if ( $plugin ) {
+                    $additional['ui_version'] = $plugin->settings_ui_version();
+                }
+            }
             $global_class = empty($additional['global_class']) ? '' : $additional['global_class'];
             ob_start();
             include(plugin_dir_path( __DIR__ ) . "templates/conditions.php");

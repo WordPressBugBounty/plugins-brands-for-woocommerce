@@ -152,14 +152,16 @@ class BeRocket_Product_Brands_Info_Widget extends BeRocket_Base_Brand_Descriptio
         set_query_var( 'options', $options );
         set_query_var( 'brand_term', $term );
         set_query_var( 'brand_banner', get_term_meta( $term->term_id, 'brand_banner_url', true ) );
-        set_query_var( 'brand_thumbnail', get_term_meta( $term->term_id, 'brand_image_url', true ) );
+        set_query_var( 'brand_thumbnail', BeRocket_product_brand::thumbnail_url( $term->term_id ) );
         set_query_var( 'brand_url', get_term_meta( $term->term_id, 'br_brand_url', true ) );
         set_query_var( 'tooltip', BeRocket_product_brand::get_tooltip( $term->term_id ) );
 
         $BeRocket_product_brand->br_get_template_part( 'description' );
 
-        remove_action( 'woocommerce_archive_description', 'woocommerce_taxonomy_archive_description', 10 );
-        remove_action( 'woocommerce_archive_description', 'woocommerce_product_archive_description', 10 );
+        if ( empty( $instance['br_widget_block'] ) ) {
+            remove_action( 'woocommerce_archive_description', 'woocommerce_taxonomy_archive_description', 10 );
+            remove_action( 'woocommerce_archive_description', 'woocommerce_product_archive_description', 10 );
+        }
     }
 }
 

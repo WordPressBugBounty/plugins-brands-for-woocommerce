@@ -64,7 +64,7 @@ if ( ! empty( $options['display_categories'] ) ) {
 echo '<div class="berocket_brand_description">';
 
 if ( ! empty( $options['thumbnail_display'] ) ) {
-    $brand_thumbnail = get_term_meta( $brand_term->term_id, 'brand_image_url', true );
+    $brand_thumbnail = BeRocket_product_brand::thumbnail_url( $brand_term->term_id );
     if ( ! empty( $brand_thumbnail ) ) {
         $thumbnail_width = empty( $options['thumbnail_width'] ) ? '' : "width:{$options['thumbnail_width']}{$options['thumbnail_width_units']};";
         $thumbnail_height = empty( $options['thumbnail_height'] ) ? '' : "height:{$options['thumbnail_height']}{$options['thumbnail_height_units']};";
@@ -98,6 +98,9 @@ if ( ! empty( $options['related_products_display'] ) ) {
     if ( ! empty( $related_products ) ) {
         echo '<h4>' . esc_html__( 'Related products', 'brands-for-woocommerce' ) . '</h4>';
         $get_argument = 'br_brands_related';
+        if ( ! empty( $options['br_widget_block'] ) ) {
+            $get_argument = sanitize_key( $options['related_products_cache_key'] ) . '_' . absint( $brand_term->term_id );
+        }
         $is_slider = ! empty( $options['related_products_slider'] );
         $per_page = empty( $options['related_products_per_page'] ) || -1 === intval( $options['related_products_per_page'] )
             ? -1
@@ -110,6 +113,9 @@ if ( ! empty( $options['related_products_display'] ) ) {
         $columns = max( 1, min( 12, isset( $options['related_products_columns'] ) ? absint( $options['related_products_columns'] ) : 3 ) );
         $slides_to_scroll = empty( $options['slides_to_scroll'] ) ? '' : max( 1, min( 1000, absint( $options['slides_to_scroll'] ) ) );
 
+        if ( $is_slider && ! empty( $options['br_block_preview'] ) ) {
+            $per_page = $columns * max( 1, absint( $options['br_preview_rows'] ?? 1 ) );
+        }
         $products = wc_get_products( array(
             'status' => 'publish',
             'limit' => $per_page,

@@ -19,24 +19,40 @@
         return fallback;
     }
 
+    var exportRequest;
+    var backupRequest;
+
     function brfrGetExportData() {
         var pluginSlug = $('.brfr_import_export_form select[name="plugin"]').val();
+        if (exportRequest) exportRequest.abort();
+        var $field = $('.brfr_import_export_block .brfr_export');
+        $field.val('').attr('aria-busy', 'true');
+        $('.brfr-export-error, #brfr-export-hint').hide();
         $('.brapf_export_loading').show();
-        $.get(ajaxurl, { action: 'brfr_get_export_settings', plugin: pluginSlug, nonce: config().nonce }, function(data) {
-            $('.brfr_import_export_block .brfr_export').text(data);
+        exportRequest = $.get(ajaxurl, { action: 'brfr_get_export_settings', plugin: pluginSlug, nonce: config().nonce }, function(data) {
+            $field.val(data);
+            $('#brfr-export-hint').show();
+        }, 'text').fail(function(xhr, status) {
+            if (status !== 'abort') $('.brfr-export-error').show();
+        }).always(function() {
+            $field.removeAttr('aria-busy');
             $('.brapf_export_loading').hide();
+            exportRequest = null;
         });
     }
 
     function brfrGetImportBackup() {
         var pluginSlug = $('.brfr_import_export_form select[name="plugin"]').val();
+        if (backupRequest) backupRequest.abort();
         $('.brfr_backup_form').hide();
         $('.brfr_backup_form .brfr_backup_form_select select').remove();
-        $.get(ajaxurl, { action: 'brfr_get_import_backups', plugin: pluginSlug, nonce: config().nonce }, function(data) {
+        backupRequest = $.get(ajaxurl, { action: 'brfr_get_import_backups', plugin: pluginSlug, nonce: config().nonce }, function(data) {
             if (data) {
                 $('.brfr_backup_form .brfr_backup_form_select').append($(data));
                 $('.brfr_backup_form').show();
             }
+        }).always(function() {
+            backupRequest = null;
         });
     }
 
@@ -96,10 +112,7 @@
         $('.brfr_import_links_list').html('');
         $('.brfr_import_links_notice').text('');
         $('.brfr_import_links_step').hide();
-        $('.brfr_import_all').show();
-        $('.brfr_export_all').show();
-        $('.brfr_backup_all').show();
-        $('.brfr_import_export_form_plugin').show();
+        $('.brfr-import-panels, .brfr_backup_all, .brfr-import-plugin').show();
     }
 
     function brfrGetImportDataEnd() {
@@ -134,7 +147,7 @@
                     html += '<label><input type="radio" name="brfr_link_action_' + index + '" value="media"></label>';
                     html += '<div class="brfr-import-link-media" style="display:none;">';
                     html += '<input type="hidden" class="brfr-import-link-media-url" value="">';
-                    html += '<button type="button" class="button brfr-import-link-media-select">' + brfrEscapeHtml(textValue('select_image', 'Select image')) + '</button>';
+                    html += '<button type="button" class="button not_berocket_button br-settings-v2-action brfr-import-link-media-select">' + brfrEscapeHtml(textValue('select_image', 'Select image')) + '</button>';
                     html += '<span class="brfr-import-link-media-value"></span>';
                     html += '</div>';
                 } else {
@@ -185,10 +198,7 @@
         }
 
         $('.brfr_import_links_step').show();
-        $('.brfr_import_all').hide();
-        $('.brfr_export_all').hide();
-        $('.brfr_backup_all').hide();
-        $('.brfr_import_export_form_plugin').hide();
+        $('.brfr-import-panels, .brfr_backup_all, .brfr-import-plugin').hide();
     }
 
     function brfrShowImportResult(message, success) {
@@ -264,25 +274,27 @@
     function brfrRestoreBackup() {
         var pluginSlug = $('.brfr_import_export_form select[name="plugin"]').val();
         var data = 'plugin=' + pluginSlug + '&' + $('.brfr_backup_form').serialize();
-        $('.brfr_backup_form .fa-spin').show();
+        $('.brfr_backup_form .brfr-loading').show();
         $('.brfr_backup_form .brfr_backup_form_send').prop('disabled', true);
         $('.brfr_backup_form .brfr_backup_form_select select').prop('disabled', true);
         $.post(ajaxurl, data, function(data) {
             if (data === 'OK') {
-                $('.brfr_backup_form .fa-check').show();
+                $('.brfr-backup-success').show();
             } else {
-                var html = '<span class="brfr_backup_form_error">' + data + '</span>';
-                $('.brfr_backup_form_send').after($(html));
+                $('.brfr_backup_form_error').text(data);
             }
-            $('.brfr_backup_form .fa-spin').hide();
             brfrGetExportData();
+        }).fail(function() {
+            $('.brfr_backup_form_error').text(textValue('restore_failed', 'Could not restore the backup. Please try again.'));
+        }).always(function() {
+            $('.brfr_backup_form .brfr-loading').hide();
             setTimeout(brfrRestoreBackupEnd, 5000);
         });
     }
 
     function brfrRestoreBackupEnd() {
-        $('.brfr_backup_form_send .brfr_backup_form_error').remove();
-        $('.brfr_backup_form .fa-check').hide();
+        $('.brfr_backup_form_error').empty();
+        $('.brfr-backup-success').hide();
         $('.brfr_backup_form .brfr_backup_form_send').prop('disabled', false);
         $('.brfr_backup_form .brfr_backup_form_select select').prop('disabled', false);
     }
@@ -299,6 +311,8 @@
     });
 
     $(document).on('change', '.brfr_import_export_form select[name="plugin"]', function() {
+        $('.brfr_import_result, .brfr-backup-success').hide();
+        $('.brfr_backup_form_error').empty();
         brfrGetExportData();
         brfrGetImportBackup();
     });
@@ -306,6 +320,7 @@
     $(document).on('click', '.brfr_import_export_open', function() {
         $('.brfr_import_export_block').show();
         $(this).parent().hide();
+        $('.brfr_import_export_form_plugin').trigger('focus');
         brfrGetExportData();
         brfrGetImportBackup();
     });

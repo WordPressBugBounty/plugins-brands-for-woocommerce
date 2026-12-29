@@ -61,6 +61,16 @@ class BeRocket_product_list_Widget extends BeRocket_Base_Product_List_Widget {
             $instance['per_page'] = -1;
         }
 
+        // Keep live previews bounded even for sliders and unlimited product grids.
+        if ( ! empty( $instance['br_block_preview'] ) ) {
+            if ( ! empty( $instance['slider'] ) ) {
+                $instance['per_page'] = $instance['columns'] * max( 1, absint( $instance['br_preview_rows'] ?? 1 ) );
+            } elseif ( -1 === $instance['per_page'] ) {
+                $instance['per_page'] = 12;
+                $instance['hide_pagination'] = true;
+            }
+        }
+
         if ( empty( $products ) && empty( $products->products ) ) {
             $brands        = $instance['brands'];
             $ordering_args = WC()->query->get_catalog_ordering_args( $instance['orderby'], $instance['order'] );

@@ -1,10 +1,11 @@
 var brBrandSliderInit;
 (function ($){ 
-    brBrandSliderInit = function () {
+    brBrandSliderInit = function (scope) {
+        const root = scope && scope.jquery ? scope : $(document);
         let slidesToScroll = parseInt( bdBrandSlider.slider_slides_scroll );
         if ( typeof slidesToScroll === 'undefined' || slidesToScroll.length == 0 ) slidesToScroll = 1;
 
-        function brBrandInitSliderElement($this, $data) {
+        function brBrandInitSliderElement($this, $data, slideSelector) {
             let slidesToShow = parseInt( $data['slides_to_show'] );
             if( slidesToShow < 1 ) {
                 slidesToShow = 1;
@@ -17,6 +18,7 @@ var brBrandSliderInit;
                 thisSlidesToScroll = slidesToShow;
             }
             $this.slick({
+                slide: slideSelector || '',
                 prevArrow: '<button type="button" class="slick-prev"><i class="fa fa-chevron-left"></i></button>',
                 nextArrow: '<button type="button" class="slick-next"><i class="fa fa-chevron-right"></i></button>',
                 autoplay: bdBrandSlider.slider_autoplay.length ? true : false,
@@ -34,15 +36,15 @@ var brBrandSliderInit;
             });
         }
 
-        $('.br_slick_slider:not(".slick-slider")').each( function() {
+        root.find('.br_slick_slider:not(".slick-slider")').each( function() {
             brBrandInitSliderElement($(this), $(this).data());
         });
 
-        $('.br_product_list_slider .products:not(".slick-slider")').each( function() {
-            brBrandInitSliderElement($(this), $(this).parents('.br_product_list_slider').first().data());
+        root.find('.br_product_list_slider .products:not(".slick-slider")').each( function() {
+            brBrandInitSliderElement($(this), $(this).parents('.br_product_list_slider').first().data(), '.product');
         });
     }
-    $(document).on( 'ready', brBrandSliderInit );
+    $(brBrandSliderInit);
     $( document ).on( "ajaxComplete", brBrandSliderInit );
     document.addEventListener("br_update_et_pb_brands_products_list", brBrandSliderInit);
 })(jQuery);

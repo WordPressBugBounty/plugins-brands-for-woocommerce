@@ -52,6 +52,7 @@ class BeRocket_Brands_Catalog_Block {
         $editor_dependency = wp_script_is( 'wp-block-editor', 'registered' ) ? 'wp-block-editor' : 'wp-editor';
         $dependencies = array( 'wp-blocks', 'wp-element', 'wp-components', $editor_dependency, 'wp-i18n' );
         if ( wp_script_is( 'wp-server-side-render', 'registered' ) ) { $dependencies[] = 'wp-server-side-render'; }
+        BeRocket_Brands_Widget_Blocks::register( $this->api_version(), $dependencies );
         wp_register_script( 'br-brands-catalog-block-editor', plugins_url( '../js/catalog-block.js', __FILE__ ),
             $dependencies,
             BeRocket_product_brand_version, true );
@@ -68,6 +69,7 @@ class BeRocket_Brands_Catalog_Block {
     }
 
     public function editor_data() {
+        BeRocket_Brands_Widget_Blocks::editor_data( $this->api_version() );
         $categories = array( array( 'value' => '0', 'label' => __( 'All categories', 'brands-for-woocommerce' ) ) );
         // Local terms are not truncated to the REST API's first page of 100 results.
         $terms = get_terms( array( 'taxonomy' => 'product_cat', 'hide_empty' => false, 'orderby' => 'name' ) );
@@ -90,27 +92,14 @@ class BeRocket_Brands_Catalog_Block {
             : 'class="wp-block-berocket-brand-catalog"';
         $empty = '<p class="br-brands-catalog-empty">' . esc_html__( 'No brands found.', 'brands-for-woocommerce' ) . '</p>';
         $catalog = '';
-        if ( shortcode_exists( 'brb_catalog' ) && taxonomy_exists( 'berocket_brand' ) ) {
+        if ( shortcode_exists( 'brb_catalog' ) && taxonomy_exists( BeRocket_product_brand::$taxonomy_name ) ) {
             $atts = array(
                 'groupby' => $attributes['groupBy'], 'style' => $attributes['layout'], 'column' => $attributes['columns'],
                 'img_display' => (int) $attributes['showImages'], 'count' => (int) $attributes['showCounts'],
                 'hide_empty' => (int) $attributes['hideEmpty'], 'show_all' => (int) $attributes['showAll'],
             );
             if ( $attributes['categoryId'] ) {
-                $category = get_term( $attributes['categoryId'], 'product_cat' );
-                $ids = array();
-                if ( $category instanceof WP_Term ) {
-                    $brands = get_terms( array( 'taxonomy' => 'berocket_brand', 'hide_empty' => false,
-                        'meta_query' => array( array( 'key' => 'br_brand_category', 'value' => $category->name, 'compare' => 'LIKE' ) ) ) );
-                    if ( ! is_wp_error( $brands ) ) {
-                        foreach ( $brands as $brand ) {
-                            $assigned = get_term_meta( $brand->term_id, 'br_brand_category', true );
-                            if ( is_array( $assigned ) && in_array( $category->name, $assigned, true ) ) {
-                                $ids[] = $brand->term_id;
-                            }
-                        }
-                    }
-                }
+                $ids = BeRocket_Brands_Builder_Widgets::category_brands( $attributes['categoryId'] );
                 // An empty include string means ALL brands to the existing shortcode.
                 if ( ! $ids ) { return '<div ' . $wrapper . '>' . $empty . '</div>'; }
                 $atts['include'] = implode( ',', array_map( 'absint', $ids ) );

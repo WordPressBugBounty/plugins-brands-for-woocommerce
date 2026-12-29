@@ -6,6 +6,32 @@ if( ! empty($additional['hook_name']) ) {
     return false;
 }
 $condition_types = apply_filters($hook_name.'_types', array());
+$is_ui_v2 = ( $additional['ui_version'] ?? 1 ) === 2;
+$fields_class = $is_ui_v2 ? 'br-settings-v2-condition-fields' : 'br_current_cond';
+if ( $is_ui_v2 ) {
+    $global_class = trim( $global_class . ' br-settings-v2 br-settings-v2-main br-settings-v2-editor-panel br-settings-v2-conditions' );
+}
+$control_labels = array(
+    'berocket_remove_condition' => __( 'Remove condition', 'BeRocket_domain' ),
+    'berocket_add_condition'    => __( 'Add condition', 'BeRocket_domain' ),
+    'br_remove_group'           => __( 'Remove group', 'BeRocket_domain' ),
+    'br_add_group'              => __( 'Add group', 'BeRocket_domain' ),
+);
+$condition_control = static function ( $class, $icon ) use ( $is_ui_v2, $control_labels ) {
+    if ( ! $is_ui_v2 ) {
+        echo '<span class="button ', esc_attr( $class ), '"><i class="fa fa-', esc_attr( $icon ), '"></i></span>';
+        return;
+    }
+    $label = $control_labels[$class];
+    echo '<button type="button" class="button not_berocket_button ', esc_attr( $class ), '">';
+    echo '<span class="br-settings-v2-condition-icon br-settings-v2-condition-icon-', esc_attr( $icon ), '" aria-hidden="true"></span>';
+    if ( $class === 'berocket_remove_condition' ) {
+        echo '<span class="screen-reader-text">', esc_html( $label ), '</span>';
+    } else {
+        echo '<span>', esc_html( $label ), '</span>';
+    }
+    echo '</button>';
+};
 ?>
 <div class="submitbox<?php if( ! empty($global_class) ) echo ' ' . $global_class; ?>" id="submitpost">
     <?php do_action($hook_name.'_conditions_docs'); ?>
@@ -22,12 +48,12 @@ $condition_types = apply_filters($hook_name.'_types', array());
                         ?>
                     </select>
                 </span>
-                <span class="button berocket_remove_condition"><i class="fa fa-minus"></i></span>
-                <div class="br_current_cond">
+                <?php $condition_control( 'berocket_remove_condition', 'minus' ); ?>
+                <div class="<?php echo esc_attr( $fields_class ); ?>">
                 </div>
             </div>
-            <span class="button berocket_add_condition"><i class="fa fa-plus"></i></span>
-            <span class="button br_remove_group"><i class="fa fa-minus"></i></span>
+            <?php $condition_control( 'berocket_add_condition', 'plus' ); ?>
+            <?php $condition_control( 'br_remove_group', 'minus' ); ?>
         </div>
         <div class="br_cond_example" style="display:none;">
             <?php
@@ -42,7 +68,7 @@ $condition_types = apply_filters($hook_name.'_types', array());
             }
             ?>
         </div>
-        <div class="br_conditions">
+        <div class="<?php echo $is_ui_v2 ? 'br-settings-v2-condition-groups' : 'br_conditions'; ?>">
             <?php
             $last_id = 0;
             // Group and condition keys are UI indexes, never trusted HTML.
@@ -71,11 +97,11 @@ $condition_types = apply_filters($hook_name.'_types', array());
                             </select>
                         </span>
                         <?php if( ! $first_element ) {
-                            echo '<span class="button berocket_remove_condition"><i class="fa fa-minus"></i></span>';
+                            $condition_control( 'berocket_remove_condition', 'minus' );
                         } else {
                             $first_element = false;
                         } ?>
-                        <div class="br_current_cond">
+                        <div class="<?php echo esc_attr( $fields_class ); ?>">
                             <?php
                             $condition_html = apply_filters($hook_name . '_type_' . $conditions['type'], '', $name_for_condition . '[' . $id . '][' . $current . ']', $conditions);
                             if( ! empty($condition_html) ) {
@@ -90,8 +116,8 @@ $condition_types = apply_filters($hook_name.'_types', array());
                     <?php
                 }
                 ?>
-                <span class="button berocket_add_condition"><i class="fa fa-plus"></i></span>
-                <span class="button br_remove_group"><i class="fa fa-minus"></i></span>
+                <?php $condition_control( 'berocket_add_condition', 'plus' ); ?>
+                <?php $condition_control( 'br_remove_group', 'minus' ); ?>
                 <?php
                 $html = ob_get_clean();
                 echo '<div class="br_html_condition" data-id="'.esc_attr($id).'" data-current="'.esc_attr($current_id).'">';
@@ -103,7 +129,7 @@ $condition_types = apply_filters($hook_name.'_types', array());
             }
             $last_id++;
             ?>
-            <span class="button br_add_group"><i class="fa fa-plus"></i></span>
+            <?php $condition_control( 'br_add_group', 'plus' ); ?>
             <?php
             echo '<span class="br_condition_data"y
                     data-last_id="'.esc_attr($last_id).'"

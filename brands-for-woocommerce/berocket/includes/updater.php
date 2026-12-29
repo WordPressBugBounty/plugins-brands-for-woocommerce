@@ -43,6 +43,7 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             add_action( 'admin_menu', array( __CLASS__, 'main_menu_item' ), 1 );
             add_action( 'admin_menu', array( __CLASS__, 'account_page' ), 500 );
             add_action( 'network_admin_menu', array( __CLASS__, 'network_account_page' ) );
+            add_action( 'admin_enqueue_scripts', array( __CLASS__, 'account_assets' ) );
             add_action( 'admin_init', array( __CLASS__, 'account_option_register' ) );
             add_filter( 'pre_set_site_transient_update_plugins', array( __CLASS__, 'update_check_set' ) );
             add_filter('site_transient_update_plugins', array(__CLASS__, 'update_check_read'));
@@ -121,6 +122,9 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
         }
 
         public static function error_log() {
+            if ( ! current_user_can( 'manage_options' ) || ( is_multisite() && ! is_super_admin() ) ) {
+                return;
+            }
             if ( self::$debug_mode ) {
                 $plugins_list = self::$plugin_info;
                 if( is_array($plugins_list) && count($plugins_list) > 0 ) {
@@ -288,12 +292,10 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                                                __('activate plugin', 'BeRocket_domain') . ' ' . $plugin[ 'name' ] . ' ' .
                                                __('with help of plugin/account key from', 'BeRocket_domain'). ' '
                                                . '<a href="' . BeRocket_main_path . 'my-account' . $meta_data . '" target="_blank">' .
-                                               __('BeRocket account', 'BeRocket_domain') . '</a>. '
-                                               . __('You can activate plugin in', 'BeRocket_domain') .
-                                               '</p>'
-                                               . '<a class="button notice-action-link not_berocket_button" href="' .
+                                               __('BeRocket account', 'BeRocket_domain') . '</a>.</p>'
+                                               . '<a class="button notice-action-link not_berocket_button" style="inset-block: 0; height: fit-content; margin-block: auto;" href="' .
                                                ( is_network_admin() ? admin_url( 'network/admin.php?page=berocket_account' ) : admin_url( 'admin.php?page=berocket_account' ) ) . '">' .
-                                               __('BeRocket Account settings', 'BeRocket_domain') . '</a>
+                                               esc_html__( 'Enter key', 'BeRocket_domain' ) . '</a>
                                 ',
                             'righthtml'     => '',
                             'rightwidth'    => 0,
@@ -339,17 +341,18 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
         }
 
         public static function test_keys() {
-            $wp_nonce = (empty($_GET['wp_nonce']) ? (empty($_POST['wp_nonce']) ? '' : $_POST['wp_nonce']) : $_GET['wp_nonce']);
-            if ( ! current_user_can( 'manage_options' ) || ! wp_verify_nonce( $wp_nonce, 'br_test_keys' ) ) {
+            $wp_nonce = $_POST['wp_nonce'] ?? '';
+            $network = ! empty($_POST['br_network']);
+            if ( ! self::can_test_account_keys($network) || ! is_string($wp_nonce) || ! wp_verify_nonce( wp_unslash($wp_nonce), $network ? 'br_test_keys_network' : 'br_test_keys' ) ) {
                 echo __( 'Do not have access for this feature', 'BeRocket_domain' );
                 wp_die();
             }
             $result = array();
             if( ! empty($_POST['keys']) && is_array($_POST['keys']) ) {
-                $options = self::get_options();
+                $options = BeRocket_Framework::get_global_option($network);
                 $check_keys = array();
                 foreach($_POST['keys'] as $key) {
-                    if( ! empty($key['key']) ) {
+                    if( is_array($key) && isset($key['id'], $key['key']) && is_string($key['id']) && ctype_digit($key['id']) && is_string($key['key']) && $key['key'] !== '' ) {
                         $key_id = intval($key['id']);
                         if( strpos($key['key'], '********************') === FALSE ) {
                             $check_keys[] = array(
@@ -377,11 +380,12 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                 }
                 if( count($check_keys) > 0 ) {
                     $check_plugin_activation = self::check_plugin_activation(false, array('keys' => $check_keys));
-                    $check_plugin_activation_plugins = $check_plugin_activation['plugins'];
-                    $result = array();
-                    if( is_array($check_plugin_activation_plugins) ) {
-                        foreach($check_plugin_activation_plugins as $plugin_id => $plugin_data) {
-                            $result[$plugin_id] = ( ! empty($plugin_data) && is_array($plugin_data) && ! empty($plugin_data['status']) );
+                    // Universal activation is a boolean. Its products are not individual form fields.
+                    if ( empty($check_plugin_activation['failures']) ) {
+                        foreach ($check_keys as $entry) {
+                            $plugin_id = $entry['id'];
+                            $plugin_data = $check_plugin_activation['plugins'][$plugin_id] ?? null;
+                            $result[$plugin_id] = $plugin_id === 0 ? $plugin_data === true : ! empty($plugin_data['status']);
                         }
                     }
                 }
@@ -391,12 +395,13 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             wp_die();
         }
         public static function test_key() {
-            $wp_nonce = (empty($_GET['wp_nonce']) ? (empty($_POST['wp_nonce']) ? '' : $_POST['wp_nonce']) : $_GET['wp_nonce']);
-            if ( ! current_user_can( 'manage_options' ) || ! wp_verify_nonce( $wp_nonce, 'br_test_key' ) ) {
+            $wp_nonce = $_POST['wp_nonce'] ?? '';
+            $network = ! empty($_POST['br_network']);
+            if ( ! self::can_test_account_keys($network) || ! is_string($wp_nonce) || ! wp_verify_nonce( wp_unslash($wp_nonce), $network ? 'br_test_key_network' : 'br_test_key' ) ) {
                 echo __( 'Do not have access for this feature', 'BeRocket_domain' );
                 wp_die();
             }
-            if ( ! isset( $_POST[ 'key' ] ) || ! isset( $_POST[ 'id' ] ) ) {
+            if ( ! isset($_POST['key'], $_POST['id']) || ! is_string($_POST['key']) || ! is_string($_POST['id']) || ! ctype_digit($_POST['id']) ) {
                 $data = array(
                     'key_exist' => 0,
                     'status'    => 'Failed',
@@ -408,25 +413,22 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                 $data = array(
                     'key_exist' => 0,
                     'status'    => 'Failed',
-                    'error'     => 'Incorrect query for this function(Incorrect key length)'
+                    'error'     => __( 'The license key has an incorrect length.', 'BeRocket_domain' )
                 );
 
                 $out  = json_encode( $data );
             } else {
-                $key = sanitize_text_field( $_POST[ 'key' ] );
-                $id  = sanitize_text_field( $_POST[ 'id' ] );
+                $key = sanitize_text_field( wp_unslash($_POST['key']) );
+                $id  = (int) $_POST['id'];
                 $fast  = ! empty($_POST[ 'fast' ]);
                 $site_url = get_site_url();
                 $plugins  = self::$plugin_info;
                 if( strpos($key, '**') !== false ) {
-                    if ($id == 0 ) {
-                        $key = self::$key;
-                    } elseif( is_array($plugins) && count($plugins) > 0 ) {
-                        foreach($plugins as $plugin_info) {
-                            if($plugin_info['id'] == $id) {
-                                $key = $plugin_info['key'];
-                            }
-                        }
+                    // Runtime activation may use a network override. Test the key shown in this form.
+                    $saved = BeRocket_Framework::get_global_option($network);
+                    $key = $id === 0 ? ($saved['account_key'] ?? '') : ($saved['plugin_key'][$id] ?? '');
+                    if( ! is_string($key) || $key === '' ) {
+                        wp_send_json(array('key_exist' => 0, 'status' => 'Failed', 'error' => __('No saved key to check.', 'BeRocket_domain')));
                     }
                 }
                 
@@ -447,45 +449,40 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                     ),
                     'method'      => 'POST',
                     'timeout'     => 30,
-                    'redirection' => 5,
+                    'redirection' => 0,
                     'blocking'    => true,
-                    'sslverify'   => false
+                    'sslverify'   => true,
+                    'limit_response_size' => 262144,
                 ) );
 
-                $options            = self::get_options();
-                if ( ! is_wp_error( $response ) ) {
-                    $out            = wp_remote_retrieve_body( $response );
-                    $current_plugin = false;
-                    $out            = json_decode( $out, true );
-
+                if ( ! is_wp_error( $response ) && (int) wp_remote_retrieve_response_code($response) === 200 ) {
+                    $out = json_decode(wp_remote_retrieve_body($response), true);
                     if ( ! is_array( $out ) ) {
-                        $out = array();
+                        wp_send_json(array('key_exist' => 0, 'status' => 'Failed', 'error' => __('Invalid response while checking the key.', 'BeRocket_domain')));
                     }
 
                     $out[ 'upgrade' ] = array();
+                    $valid_key = empty($out['error']) && in_array($out['key_exist'] ?? null, array(1, '1', true), true);
 
-                    if( ! $fast ) {
-                        if ( $id != 0 ) {
-                            foreach ( self::$plugin_info as $plugin ) {
-                                if ( $plugin[ 'id' ] == $id ) {
-                                    $current_plugin = $plugin;
-                                    break;
+                    if( ! $fast && $valid_key ) {
+                        $options = BeRocket_Framework::get_global_option($network);
+                        if ( $id !== 0 ) {
+                            $current_plugin = self::get_plugin_data($id);
+                            if ( ! empty($current_plugin) ) {
+                                if ( ! is_array($options['plugin_key'] ?? null) ) {
+                                    $options['plugin_key'] = array();
                                 }
-                            }
-
-                            if ( $current_plugin !== false ) {
-                                if ( empty( $out[ 'error' ] ) ) {
-                                    $options[ 'plugin_key' ][ $id ] = $key;
-
-                                    if ( isset( $out[ 'versions' ][ $id ] ) && version_compare( $current_plugin[ 'version' ], $out[ 'versions' ][ $id ], '<' ) ) {
-                                        $upgrade_button        = '<a href="' . wp_nonce_url( self_admin_url( 'update.php?action=upgrade-plugin&plugin=' ) . $current_plugin[ 'plugin' ], 'upgrade-plugin_' . $current_plugin[ 'plugin' ] ) . '" class="button tiny-button">Upgrade plugin</a>';
-                                        $out[ 'upgrade' ][]    = array( 'id' => $id, 'upgrade' => $upgrade_button );
-                                    }
+                                $options['plugin_key'][$id] = $key;
+                                if ( isset($out['versions'][$id]) && is_string($out['versions'][$id])
+                                    && version_compare($current_plugin['version'], $out['versions'][$id], '<') ) {
+                                    $upgrade_button = '<a href="' . wp_nonce_url(self_admin_url('update.php?action=upgrade-plugin&plugin=') . $current_plugin['plugin'], 'upgrade-plugin_' . $current_plugin['plugin']) . '" class="button tiny-button">Upgrade plugin</a>';
+                                    $out['upgrade'][] = array('id' => $id, 'upgrade' => $upgrade_button);
                                 }
+                                self::set_options($options, $network);
                             }
                         } else {
                             foreach ( self::$plugin_info as $plugin ) {
-                                if ( isset( $out[ 'versions' ][ $plugin[ 'id' ] ] ) && version_compare( $plugin[ 'version' ], $out[ 'versions' ][ $plugin[ 'id' ] ], '<' ) ) {
+                                if ( isset( $out[ 'versions' ][ $plugin[ 'id' ] ] ) && is_string($out['versions'][$plugin['id']]) && version_compare( $plugin[ 'version' ], $out[ 'versions' ][ $plugin[ 'id' ] ], '<' ) ) {
                                     $upgrade_button     = '<a href="' . wp_nonce_url( self_admin_url( 'update.php?action=upgrade-plugin&plugin=' ) . $plugin[ 'plugin' ], 'upgrade-plugin_' . $plugin[ 'plugin' ] ) . '" class="button tiny-button">Upgrade plugin</a>';
                                     $out[ 'upgrade' ][] = array(
                                         'id'      => $plugin[ 'id' ],
@@ -493,7 +490,8 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                                     );
                                 }
                             }
-                            $options[ 'account_key' ] = $key;
+                            $options['account_key'] = $key;
+                            self::set_options($options, $network);
                         }
                     }
                     $out = json_encode( $out );
@@ -501,13 +499,10 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                     $data = array(
                         'key_exist' => 0,
                         'status'    => 'Failed',
-                        'error'     => $response->get_error_message()
+                        'error'     => is_wp_error($response) ? $response->get_error_message() : __('Could not check the key.', 'BeRocket_domain')
                     );
 
                     $out  = json_encode( $data );
-                }
-                if( ! $fast ) {
-                    self::set_options( $options );
                 }
             }
             echo $out;
@@ -515,9 +510,10 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
         }
 
         public static function scripts() {
+            $network = is_network_admin();
             ?>
             <script>
-                function BeRocket_key_check(key, show_correct, product_id, async_func, fast) {
+                function BeRocket_key_check(key, show_correct, product_id, async_func, fast, test_button) {
                     if (typeof( product_id ) == 'undefined' || product_id == null) {
                         product_id = 0;
                     }
@@ -527,55 +523,100 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                     if (typeof( fast ) == 'undefined' || fast == null) {
                         fast = 0;
                     }
-                    var async = false;
-                    if( async_func !== false ) {
-                        async = true;
+                    var $button = jQuery(test_button);
+                    var $field = jQuery($button.data('product') || '#berocket_product_key');
+                    var $status = jQuery('.berocket_product_key_' + product_id + '_status');
+                    if (!$status.length) {
+                        // Standalone plugin settings have a result block next to the key.
+                        $status = $field.siblings('.berocket_test_result');
                     }
-                    data = {action: 'br_test_key', key: key, id: product_id, fast:fast, wp_nonce: "<?php echo wp_create_nonce('br_test_key'); ?>"};
-                    is_submit = false;
+                    var edited = false;
+                    function clearResult() {
+                        $status.empty();
+                        $field.removeData('brTestedKey');
+                        $field.removeAttr('aria-invalid aria-describedby');
+                        $field.siblings('.br-account-key-error').remove();
+                    }
+                    function showError(message) {
+                        var errorId = $field.attr('id') + '-error';
+                        jQuery('<div>', {
+                            id: errorId, 'class': 'br-account-key-error', role: 'alert'
+                        }).text(message).appendTo($field.parent());
+                        $field.attr({'aria-invalid': 'true', 'aria-describedby': errorId});
+                    }
+                    if (test_button) {
+                        clearResult();
+                        $field.off('input.brKeyTest').one('input.brKeyTest', function () {
+                            edited = true;
+                            clearResult();
+                        });
+                        if (!key.trim()) {
+                            showError(<?php echo wp_json_encode( __( 'This field cannot be empty.', 'BeRocket_domain' ) ); ?>);
+                            $field.trigger('focus');
+                            return false;
+                        }
+                    }
+                    var $test_button = $button.filter('.br-account-key-test > input');
+                    var $spinner = $test_button.siblings('.spinner');
+                    var $controls = $test_button.closest('.account_key_send')
+                        .find('.br-account-key-test > input:enabled, .br-settings-v2-save:enabled');
+                    var data = {
+                        action: 'br_test_key', key: key, id: product_id, fast: fast,
+                        br_network: <?php echo (int) $network; ?>,
+                        wp_nonce: "<?php echo wp_create_nonce($network ? 'br_test_key_network' : 'br_test_key'); ?>"
+                    };
+                    var is_submit = false;
                     jQuery.ajax({
                         url: ajaxurl,
                         data: data,
                         type: 'POST',
+                        beforeSend: function () {
+                            $controls.prop('disabled', true);
+                            $test_button.attr('aria-busy', 'true');
+                            $spinner.addClass('is-active');
+                        },
                         success: function (data) {
-                            jQuery('.berocket_test_result').html(data);
-                            if (data.key_exist == 1) {
-                                if (show_correct) {
-                                    html = '<h3>' + data.status + '</h3>';
-                                    jQuery('.berocket_test_result').html(html);
-                                    data.upgrade.forEach(function (el, i, arr) {
+                            is_submit = data.key_exist == 1;
+                            if (!edited) {
+                                if (show_correct && is_submit) {
+                                    // A successful manual Test already saved this value.
+                                    if ($test_button.length && !fast && !data.error) {
+                                        $field.data('brTestedKey', key);
+                                    }
+                                    (data.upgrade || []).forEach(function (el) {
                                         jQuery('.berocket_product_key_' + el.id + '_status').html(el.upgrade);
                                     });
                                 }
-                                is_submit = true;
-                            } else {
-                                if (show_correct) {
-                                    html = '<h3>' + data.status + '</h3>';
-                                    html += '<p><b>Error message:</b>' + data.error + '</p>';
-                                    jQuery('.berocket_test_result').html(html);
+                                if (show_correct && !is_submit) {
+                                    showError(data.error || <?php echo wp_json_encode( __( 'Invalid license key.', 'BeRocket_domain' ) ); ?>);
+                                } else {
+                                    $status.text(data.status);
                                 }
-                            }
-                            jQuery('.berocket_product_key_' + product_id + '_status').text(data.status);
-                            if( ! data.key_exist ) {
-                                jQuery('#berocket_product_key_' + product_id).val('');
                             }
                             if( typeof(async_func) == 'function' ) {
                                 async_func(is_submit);
                             }
                         },
+                        error: function () {
+                            if (show_correct && !edited) {
+                                showError(<?php echo wp_json_encode( __( 'Could not check the key.', 'BeRocket_domain' ) ); ?>);
+                            }
+                        },
                         dataType: 'json',
-                        async: async
+                        async: async_func !== false || $test_button.length > 0,
+                        complete: function () {
+                            $spinner.removeClass('is-active');
+                            $test_button.removeAttr('aria-busy');
+                            $controls.prop('disabled', false);
+                        }
                     });
                     return is_submit;
                 }
-                jQuery(document).on('click', '.berocket_test_account_product', function (event) {
+                jQuery(document).on('click', '.berocket_test_account, .berocket_test_account_product', function (event) {
                     event.preventDefault();
-                    if (jQuery(this).data('product')) {
-                        key = jQuery(jQuery(this).data('product')).val();
-                    } else {
-                        key = jQuery('#berocket_product_key').val();
-                    }
-                    BeRocket_key_check(key, true, jQuery(this).data('id'));
+                    var $button = jQuery(this);
+                    var $field = jQuery($button.data('product') || '#berocket_product_key');
+                    BeRocket_key_check($field.val() || '', true, $button.data('id'), false, 0, this);
                 });
             </script>
             <style>
@@ -615,6 +656,9 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
         }
 
         public static function reset_update_plugin_data($options) {
+            if( ! is_array($options) ) {
+                return get_option('BeRocket_account_option', array());
+            }
             $options = self::restore_keys($options);
             self::update_check_set('');
             delete_site_transient( 'update_plugins' );
@@ -622,61 +666,72 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             return $options;
         }
 
-        public static function account_form() {
-            wp_enqueue_style( 'berocket_framework_admin_style' );
-            ?>
-            <div class="wrap">
-                <form method="post" action="options.php" class="account_key_send br_framework_settings">
-                    <?php
-                    if ( ! empty( $_POST[ 'BeRocket_account_option' ] ) and
-                         ( is_super_admin() or ! is_network_admin() and current_user_can( 'manage_options' ) ) and
-                         ! empty( $_POST['_wpnonce'] ) and
-                         wp_verify_nonce( $_POST['_wpnonce'], 'BeRocket_account_option_settings-options' )
-                    ) {
-	                    $previous_options = BeRocket_Framework::get_global_option();
-	                    $option = berocket_sanitize_array( $_POST[ 'BeRocket_account_option' ], array('BeRocket_account_option'), $previous_options );
-	                    BeRocket_Framework::save_global_option($option);
-	                    self::update_check_set('');
-	                    delete_site_transient( 'update_plugins' );
-	                    delete_transient('berocket_plugin_paid_info');
-                    }
+        public static function account_assets( $hook ) {
+            if ( $hook !== 'toplevel_page_berocket_account' ) {
+                return;
+            }
 
-                    $options = BeRocket_Framework::get_global_option();
-                    self::inside_form( $options );
-                    ?>
-                </form>
-                <?php do_action('BeRocket_framework_updater_account_form_after', self::$plugin_info); ?>
-            </div>
-            <?php
+            add_filter( 'admin_body_class', static function ( $classes ) {
+                return $classes . ' br-settings-ui-v2';
+            } );
+            wp_enqueue_script( 'berocket_framework_admin' );
+            wp_enqueue_style(
+                'berocket_framework_settings_v2',
+                plugins_url( 'assets/settings/v2/admin.css', BeRocket_framework_file ),
+                array( 'berocket_framework_admin_style' ),
+                BeRocket_Framework::$framework_version
+            );
+        }
+
+        public static function account_form() {
+            if ( ! empty( $_POST[ 'BeRocket_account_option' ] ) and is_array( $_POST[ 'BeRocket_account_option' ] ) and
+                 ( is_super_admin() or ! is_network_admin() and current_user_can( 'manage_options' ) ) and
+                 ! empty( $_POST['_wpnonce'] ) and is_string( $_POST['_wpnonce'] ) and
+                 wp_verify_nonce( $_POST['_wpnonce'], 'BeRocket_account_option_settings-options' )
+            ) {
+                $previous_options = BeRocket_Framework::get_global_option();
+                $option = berocket_sanitize_array( wp_unslash($_POST['BeRocket_account_option']), array('BeRocket_account_option'), $previous_options );
+                BeRocket_Framework::save_global_option($option);
+                self::update_check_set('');
+                delete_site_transient( 'update_plugins' );
+                delete_transient('berocket_plugin_paid_info');
+            }
+
+            self::inside_form( BeRocket_Framework::get_global_option() );
         }
 
         public static function account_form_network() {
-            ?>
-            <div class="wrap">
-                <form method="post" action="edit.php?page=berocket_account" class="account_key_send br_framework_settings">
-                    <?php
-                    if ( ! empty( $_POST[ 'BeRocket_account_option' ] ) and
-                         ( is_super_admin() or ! is_network_admin() and current_user_can( 'manage_options' ) ) and
-                         ! empty( $_POST['_wpnonce'] ) and
-                         wp_verify_nonce( $_POST['_wpnonce'], 'BeRocket_account_option_settings-options' )
-                    ) {
-                        $previous_options = BeRocket_Framework::get_global_option(true);
-                        $option = berocket_sanitize_array( $_POST[ 'BeRocket_account_option' ], array('BeRocket_account_option'), $previous_options );
-                        BeRocket_Framework::save_global_option($option, true);
-                        self::update_check_set('');
-                        delete_site_transient( 'update_plugins' );
-                        delete_transient('berocket_plugin_paid_info');
-                    }
+            if ( ! empty( $_POST[ 'BeRocket_account_option' ] ) and is_array( $_POST[ 'BeRocket_account_option' ] ) and
+                 current_user_can( 'manage_network_options' ) and
+                 ! empty( $_POST['_wpnonce'] ) and is_string( $_POST['_wpnonce'] ) and
+                 wp_verify_nonce( $_POST['_wpnonce'], 'BeRocket_account_option_settings-options' )
+            ) {
+                $previous_options = BeRocket_Framework::get_global_option(true);
+                $option = berocket_sanitize_array( wp_unslash($_POST['BeRocket_account_option']), array('BeRocket_account_option'), $previous_options );
+                $option = self::restore_keys($option, $previous_options);
+                BeRocket_Framework::save_global_option($option, true);
+                self::update_check_set('');
+                delete_site_transient( 'update_plugins' );
+                delete_transient('berocket_plugin_paid_info');
+            }
 
-                    $options = BeRocket_Framework::get_global_option(true);
-                    self::inside_form( $options );
-                    ?>
-                </form>
-            </div>
-            <?php
+            self::inside_form( BeRocket_Framework::get_global_option(true), true );
         }
 
-        public static function inside_form( $options ) {
+        public static function inside_form( $options, $network = false ) {
+            $tabs = array(
+                'account-settings' => array( __( 'Account Settings', 'BeRocket_domain' ), 'admin-users' ),
+                'tools'            => array( __( 'Tools', 'BeRocket_domain' ), 'admin-tools' ),
+                'errors'           => array( __( 'Errors', 'BeRocket_domain' ), 'warning' ),
+            );
+            $requested_tab = $_GET['tab'] ?? '';
+            $active_tab = is_string( $requested_tab ) && isset( $tabs[$requested_tab] ) ? $requested_tab : 'account-settings';
+            $page_url = $network ? network_admin_url( 'admin.php?page=berocket_account' ) : admin_url( 'admin.php?page=berocket_account' );
+            $form_action = $network ? 'edit.php?page=berocket_account' : 'options.php';
+            include __DIR__ . '/../templates/settings/v2/account.php';
+        }
+
+        private static function account_settings_fields( $options ) {
             settings_fields( 'BeRocket_account_option_settings' );
             if ( isset( $options[ 'plugin_key' ] ) && is_array( $options[ 'plugin_key' ] ) ) {
                 $plugins_key = $options[ 'plugin_key' ];
@@ -684,9 +739,14 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                 $plugins_key = array();
             }
             $has_free = false;
-            foreach(self::$plugin_info as $plugin) {
-                if( $plugin['version_capability'] < 10 ) {
+            $key_plugins = array();
+            foreach ( self::$plugin_info as $plugin ) {
+                if ( ( $plugin['version_capability'] ?? 0 ) < 10 ) {
                     $has_free = true;
+                }
+                // Always allow editing a key saved in this site's or network's form.
+                if ( berocket_has_premium( $plugin ) || ! empty( $plugins_key[ $plugin['id'] ] ) ) {
+                    $key_plugins[] = $plugin;
                 }
             }
             if( $has_free ) {
@@ -719,58 +779,81 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                     </div>";
                 }
             }
-            ?>
-            <h2><?php _e('BeRocket Account Settings', 'BeRocket_domain'); ?></h2>
-            <div>
-                <table>
+            if ( empty( $key_plugins ) && empty( $options['account_key'] ) ) : ?>
+                <input type="hidden" id="berocket_account_key" name="BeRocket_account_option[account_key]" value="">
+                <div class="br-account-no-keys">
+                    <strong><?php esc_html_e( 'None of your installed plugins require a license key.', 'BeRocket_domain' ); ?></strong>
+                    <p><?php esc_html_e( 'Discover and download more great WooCommerce plugins from the BeRocket store.', 'BeRocket_domain' ); ?></p>
+                    <a class="button button-primary not_berocket_button br-account-store" href="<?php echo esc_url( BeRocket_main_path . 'plugins/' ); ?>" target="_blank" rel="noopener noreferrer">
+                        <?php esc_html_e( 'Visit the BeRocket store', 'BeRocket_domain' ); ?>
+                        <span class="dashicons dashicons-external" aria-hidden="true"></span>
+                    </a>
+                </div>
+            <?php else : ?>
+            <table class="framework-form-table br-account-key-table">
+                <colgroup class="br-settings-v2-columns">
+                    <col class="br-settings-v2-label-column">
+                    <col>
+                    <col class="br-account-key-action-column">
+                    <col class="br-account-key-action-column">
+                </colgroup>
                     <tr<?php if(empty( $options[ 'account_key' ] )) { echo ' style="display:none!important;"';}?>>
-                        <td><h3><?php _e('Account key', 'BeRocket_domain'); ?></h3></td>
+                        <th scope="row"><?php _e('Account key', 'BeRocket_domain'); ?></th>
                         <td><input type="text" id="berocket_account_key" name="BeRocket_account_option[account_key]"
                                    size="50"
                                    value="<?php echo( empty( $options[ 'account_key' ] ) ? '' : self::hide_key($options[ 'account_key' ]) ) ?>">
                         </td>
-                        <td><input class="berocket_test_account button tiny-button" type="button" value="Test"></td>
-                        <td class="berocket_product_key_0_status"></td>
+                        <td><span class="br-account-key-test">
+                            <input class="berocket_test_account button not_berocket_button br-settings-v2-action" data-id="0" data-product="#berocket_account_key" type="button" value="Test">
+                            <span class="spinner" aria-hidden="true"></span>
+                        </span></td>
+                        <td class="berocket_product_key_0_status" aria-live="polite"></td>
                     </tr>
                     <?php
-                    foreach ( self::$plugin_info as $plugin ) {
+                    foreach ( $key_plugins as $plugin ) {
                         echo '<tr class="berocket_updater_plugin_key" data-id="', $plugin[ 'id' ], '">';
-                        echo '<td><h4>';
+                        echo '<th scope="row">';
                         if ( isset( $plugin[ 'name' ] ) ) {
                             echo $plugin[ 'name' ];
                         } else {
                             echo $plugin[ 'slug' ];
                         }
-                        echo '</h4></td>';
+                        echo '</th>';
                         echo '<td><input class="berocket_test_account_product_key" id="berocket_product_key_', $plugin[ 'id' ], '" size="50" name="BeRocket_account_option[plugin_key][', $plugin[ 'id' ], ']" type="text" value="', ( empty( $options[ 'plugin_key' ][ $plugin[ 'id' ] ] ) ? '' : self::hide_key($options[ 'plugin_key' ][ $plugin[ 'id' ] ]) ), '"></td>';
-                        echo '<td><input class="berocket_test_account_product save_checked button tiny-button" data-id="', $plugin[ 'id' ], '" data-product="#berocket_product_key_', $plugin[ 'id' ], '" type="button" value="Test"></td>';
-                        echo '<td class="berocket_product_key_status berocket_product_key_', $plugin[ 'id' ], '_status"></td>';
+                        echo '<td><span class="br-account-key-test"><input class="berocket_test_account_product button not_berocket_button br-settings-v2-action" data-id="', $plugin[ 'id' ], '" data-product="#berocket_product_key_', $plugin[ 'id' ], '" type="button" value="Test"><span class="spinner" aria-hidden="true"></span></span></td>';
+                        echo '<td class="berocket_product_key_status berocket_product_key_', $plugin[ 'id' ], '_status" aria-live="polite"></td>';
                         echo '</tr>';
                         unset( $plugins_key[ $plugin[ 'id' ] ] );
                     }
-                    foreach ( $plugins_key as $key_id => $key_val ) {
-                        echo '<input name="BeRocket_account_option[plugin_key][', $key_id, ']" type="hidden" value="', $key_val, '">';
-                    }
                     ?>
-                </table>
-            </div>
-            <div class="berocket_test_result"></div>
-            <h2><?php _e('Troubleshooting & Tools', 'BeRocket_domain'); ?></h2>
-            <div>
-                <table>
+            </table>
+            <?php endif; ?>
+            <?php foreach ( $plugins_key as $key_id => $key_val ) : ?>
+                <input name="BeRocket_account_option[plugin_key][<?php echo esc_attr( $key_id ); ?>]" type="hidden" value="<?php echo esc_attr( $key_val ); ?>">
+            <?php endforeach; ?>
+            <?php
+        }
+
+        private static function account_tools_fields( $options ) {
+            ?>
+                <table class="framework-form-table">
+                    <colgroup class="br-settings-v2-columns">
+                        <col class="br-settings-v2-label-column">
+                        <col>
+                    </colgroup>
                     <tr>
-                        <td><h3><?php _e('DEBUG MODE', 'BeRocket_domain'); ?></h3></td>
-                        <td colspan=3><label><input type="checkbox" name="BeRocket_account_option[debug_mode]"
+                        <th scope="row"><?php _e('DEBUG MODE', 'BeRocket_domain'); ?></th>
+                        <td><label><input type="checkbox" form="br-settings-v2-account-form" name="BeRocket_account_option[debug_mode]"
                                                     value="1"<?php if ( ! empty( $options[ 'debug_mode' ] ) )
                                     echo ' checked' ?>><?php _e('Enable debug mode', 'BeRocket_domain'); ?></label></td>
                     </tr>
                     <tr>
-                        <td><h3><?php _e('Products per page', 'BeRocket_domain'); ?></h3></td>
-                        <td colspan=3><input type="number" name="BeRocket_account_option[framework_products_per_page]" value="<?php echo (empty($options['framework_products_per_page']) ? '' : $options['framework_products_per_page']); ?>" placeholder="<?php _e('From WooCommerce', 'BeRocket_domain'); ?>"></td>
+                        <th scope="row"><?php _e('Products per page', 'BeRocket_domain'); ?></th>
+                        <td><input type="number" form="br-settings-v2-account-form" name="BeRocket_account_option[framework_products_per_page]" value="<?php echo (empty($options['framework_products_per_page']) ? '' : $options['framework_products_per_page']); ?>" placeholder="<?php _e('From WooCommerce', 'BeRocket_domain'); ?>"></td>
                     </tr>
                     <tr>
-                        <td><h3><?php _e('Admin bar status', 'BeRocket_domain'); ?></h3></td>
-                        <td colspan=3><select name="BeRocket_account_option[disable_admin_bar_panel]">
+                        <th scope="row"><?php _e('Admin bar status', 'BeRocket_domain'); ?></th>
+                        <td><select form="br-settings-v2-account-form" name="BeRocket_account_option[disable_admin_bar_panel]">
                             <option value="enable"<?php 
                             if( ! empty($options['disable_admin_bar_panel']) && $options['disable_admin_bar_panel'] == 'enable' ) echo ' selected';
                             ?>><?php _e('Enable', 'BeRocket_domain') ?></option>
@@ -780,14 +863,14 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                         </select><?php _e('Enable panel in WordPress Admin Bar', 'BeRocket_domain'); ?></td>
                     </tr>
                     <tr>
-                        <td><h3><?php _e('Disable Font Awesome', 'BeRocket_domain'); ?></h3></td>
-                        <td colspan=3><label><input type="checkbox" name="BeRocket_account_option[fontawesome_frontend_disable]"
+                        <th scope="row"><?php _e('Disable Font Awesome', 'BeRocket_domain'); ?></th>
+                        <td><label><input type="checkbox" form="br-settings-v2-account-form" name="BeRocket_account_option[fontawesome_frontend_disable]"
                                                     value="1"<?php if ( ! empty( $options[ 'fontawesome_frontend_disable' ] ) )
                                     echo ' checked' ?>><?php _e('Don\'t load CSS files for Font Awesome on the site\'s front end. Use it only if you don\'t use Font Awesome icons in widgets or have Font Awesome in your theme.', 'BeRocket_domain'); ?></label></td>
                     </tr>
                     <tr>
-                        <td><h3><?php _e('Font Awesome Version', 'BeRocket_domain'); ?></h3></td>
-                        <td colspan=3><select name="BeRocket_account_option[fontawesome_frontend_version]">
+                        <th scope="row"><?php _e('Font Awesome Version', 'BeRocket_domain'); ?></th>
+                        <td><select form="br-settings-v2-account-form" name="BeRocket_account_option[fontawesome_frontend_version]">
                             <option value=""<?php 
                             if( empty($options['fontawesome_frontend_version']) ) echo ' selected';
                             ?>><?php _e('Enable', 'BeRocket_domain') ?></option>
@@ -797,112 +880,133 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                         </select></td>
                     </tr>
                 </table>
-            </div>
-            <button type="submit" class="button"><?php _e('Save Changes', 'BeRocket_domain'); ?></button>
+            <?php
+        }
 
-            <div class="berocket_debug_errors">
-                <h3><?php _e('Errors', 'BeRocket_domain'); ?></h3>
-                <div>
-                    <?php _e('Select plugin', 'BeRocket_domain'); ?>
-                    <select class="berocket_select_plugin_for_error">
-                        <?php
-                        foreach ( self::$plugin_info as $plugin ) {
-                            echo '<option value="' . $plugin[ 'id' ] . '">' . $plugin[ 'name' ] . '</option>';
-                        }
-                        ?>
-                    </select>
-                    <button type="button" class="button tiny-button berocket_get_plugin_for_error"  data-nonce="<?php echo wp_create_nonce('berocket_error_notices_get'); ?>">Get errors</button>
-                    <div class="berocket_html_plugin_for_error"></div>
-                </div>
-            </div>
-            <script>
-                jQuery('.berocket_get_plugin_for_error').click(function () {
-                    var plugin_id = jQuery('.berocket_select_plugin_for_error').val();
-                    var nonce = jQuery(this).data("nonce");
-                    jQuery.post(ajaxurl, {action: 'berocket_error_notices_get', plugin_id: plugin_id, wp_nonce: nonce}, function (data) {
-                        jQuery('.berocket_html_plugin_for_error').html(data);
-                    });
-                });
-                jQuery('.berocket_test_account').click(function (event) {
-                    event.preventDefault();
-                    key = jQuery('#berocket_account_key').val();
-                    BeRocket_key_check(key, true);
-                });
-                jQuery(document).on('change', '.berocket_test_account_product_key', function() {
-                    jQuery(this).parents('.berocket_updater_plugin_key').find('.berocket_test_account_product').removeClass('save_checked');
-                });
-                var berocket_key_checked = 0;
-                var berocket_key_count = 1;
-                function next_berocket_key_check(result) {
-                    berocket_key_checked = berocket_key_count - jQuery('.berocket_test_account_product:not(.save_checked), #berocket_account_key:not(.save_checked)').length;
-                    var button = jQuery('.account_key_send .button[type="submit"]');
-                    var element = jQuery('.berocket_test_account_product:not(.save_checked)').first();
-                    if( element.length ) {
-                        button.html('Checking keys '+berocket_key_checked+' / '+berocket_key_count+' <i class="fa fa-refresh fa-spin"></i>');
-                        
-                        if (element.data('product')) {
-                            key_element = jQuery(element.data('product'));
-                        } else {
-                            key_element = jQuery('#berocket_product_key');
-                        }
-                        key = key_element.val();
-                        element.addClass('save_checked');
-                        var is_correct = BeRocket_key_check(key, false, element.data('id'), next_berocket_key_check, 1);
-                    } else {
-                        button.html('Saving keys <i class="fa fa-refresh fa-spin"></i>');
-                        jQuery('.account_key_send').trigger('submit');
+        private static function account_errors_panel() {
+            ?>
+            <div class="br-account-errors-controls">
+                <label for="br-account-errors-plugin"><?php _e('Select plugin', 'BeRocket_domain'); ?></label>
+                <select id="br-account-errors-plugin" class="berocket_select_plugin_for_error">
+                    <?php
+                    foreach ( self::$plugin_info as $plugin ) {
+                        echo '<option value="' . esc_attr( $plugin['id'] ) . '">' . esc_html( $plugin['name'] ) . '</option>';
                     }
-                }
+                    ?>
+                </select>
+                <button type="button" class="button not_berocket_button br-settings-v2-action berocket_get_plugin_for_error" data-nonce="<?php echo esc_attr( wp_create_nonce( 'berocket_error_notices_get' ) ); ?>">
+                    <span class="dashicons dashicons-search" aria-hidden="true"></span>
+                    <?php esc_html_e( 'Get errors', 'BeRocket_domain' ); ?>
+                </button>
+                <span class="spinner" aria-hidden="true"></span>
+            </div>
+            <div class="berocket_html_plugin_for_error" aria-live="polite"></div>
+            <script>
+                (function ($) {
+                    var $panel = $('.br-account-tab-errors-block');
+                    var $select = $panel.find('.berocket_select_plugin_for_error');
+                    var $results = $panel.find('.berocket_html_plugin_for_error');
+                    var $spinner = $panel.find('.spinner');
+
+                    $select.on('change', function () {
+                        $results.empty();
+                    });
+                    $panel.on('click', '.berocket_get_plugin_for_error, .berocket_clear_errors_notices', function () {
+                        var clearing = $(this).hasClass('berocket_clear_errors_notices');
+                        var request = {
+                            action: 'berocket_error_notices_get',
+                            plugin_id: clearing ? this.value : $select.val(),
+                            wp_nonce: $(this).data('nonce')
+                        };
+                        if (clearing) {
+                            request.clear_errors = true;
+                        }
+                        var $controls = $panel.find('button, select').prop('disabled', true);
+                        $spinner.addClass('is-active');
+                        $results.attr('aria-busy', 'true');
+                        $.post(ajaxurl, request).done(function (html) {
+                            $results.html(html);
+                        }).fail(function () {
+                            $results.text(<?php echo wp_json_encode( __( 'Could not load the error list. Please try again.', 'BeRocket_domain' ) ); ?>);
+                        }).always(function () {
+                            $controls.prop('disabled', false);
+                            $spinner.removeClass('is-active');
+                            $results.removeAttr('aria-busy');
+                        });
+                    });
+                })(jQuery);
                 var br_key_checked_before_send = 0;
                 jQuery(document).on('submit', '.account_key_send', function (event) {
-                    if( br_key_checked_before_send < 2 ) {
+                    if (br_key_checked_before_send === 1) {
                         event.preventDefault();
                     }
-                    if( br_key_checked_before_send < 1 ) {
-                        br_key_checked_before_send = 1;
-                        jQuery('.account_key_send .button[type="submit"]').html('Checking keys <i class="fa fa-refresh fa-spin"></i>');
-                        if( ! jQuery('#berocket_account_key').val() ) {
-                            jQuery('#berocket_account_key').addClass('save_checked');
+                    if (br_key_checked_before_send === 0) {
+                        var form = jQuery(this);
+                        var activeTab = form.closest('.br-settings-v2-account').find('.br-settings-v2-navigation a.active')[0];
+                        if (activeTab) {
+                            // Network admin renders the POST directly. options.php redirects to the submitted referer.
+                            <?php if ( is_network_admin() ) : ?>
+                            var action = new URL(this.action);
+                            action.search = activeTab.search;
+                            this.action = action.href;
+                            <?php else : ?>
+                            form.find('input[name="_wp_http_referer"]').val(activeTab.pathname + activeTab.search);
+                            <?php endif; ?>
                         }
+                        form.find('.br-account-save-error').empty();
+                        var fields = form.find('#berocket_account_key, .berocket_test_account_product_key');
                         var keys = [];
-                        var account_key = jQuery('#berocket_account_key').val();
-                        if( account_key ) {
-                            keys.push({id:'0', key:account_key});
-                        }
-                        jQuery('.berocket_updater_plugin_key').each(function() {
-                            var plugin_key = jQuery(this).find('.berocket_test_account_product_key').val();
-                            if( plugin_key ) {
-                                keys.push({id: jQuery(this).data('id'), key: plugin_key});
+                        fields.each(function () {
+                            // Keep masked values and deletions in the form, but out of the validation request.
+                            if (!this.value || this.value === this.defaultValue || this.value === jQuery(this).data('brTestedKey')) {
+                                return;
                             }
+                            var id = this.id === 'berocket_account_key' ? '0' : jQuery(this).closest('.berocket_updater_plugin_key').data('id');
+                            keys.push({id: id, key: this.value});
                         });
-                        data = {action: 'br_test_keys', keys: keys, wp_nonce: "<?php echo wp_create_nonce('br_test_keys'); ?>"};
+                        if (!keys.length) return;
+
+                        event.preventDefault();
+                        br_key_checked_before_send = 1;
+                        var button = form.find('.button[type="submit"]');
+                        var saveLabel = button.html();
+                        button.html('Checking keys <i class="fa fa-refresh fa-spin"></i>');
+                        var data = {
+                            action: 'br_test_keys', keys: keys,
+                            br_network: <?php echo (int) is_network_admin(); ?>,
+                            wp_nonce: "<?php echo wp_create_nonce(is_network_admin() ? 'br_test_keys_network' : 'br_test_keys'); ?>"
+                        };
+                        fields.prop('readOnly', true);
+                        var tests = form.find('.br-account-key-test > input:enabled').prop('disabled', true);
+                        var retry = function () {
+                            br_key_checked_before_send = 0;
+                            fields.prop('readOnly', false);
+                            tests.prop('disabled', false);
+                            button.html(saveLabel);
+                            form.find('.br-account-save-error').text(<?php echo wp_json_encode( __( 'Keys could not be verified. No changes were saved. Check the keys and try again.', 'BeRocket_domain' ) ); ?>);
+                        };
                         jQuery.ajax({
                             url: ajaxurl,
                             data: data,
                             type: 'POST',
+                            error: retry,
                             success: function (data) {
-                                jQuery.each(data, function(plugin_id) {
-                                    if( this == true ) {
-                                        jQuery('.berocket_product_key_' + plugin_id + '_status').html('Success');
-                                    } else {
-                                        jQuery('.berocket_product_key_' + plugin_id + '_status').html('Failed');
-                                        if( plugin_id == 0 ) {
-                                            jQuery('#berocket_account_key').val('');
-                                        } else {
-                                            jQuery('#berocket_product_key_' + plugin_id).val('');
-                                        }
-                                    }
+                                var valid = true;
+                                jQuery.each(keys, function(_, entry) {
+                                    var ok = data && data[entry.id] === true;
+                                    jQuery('.berocket_product_key_' + entry.id + '_status').text(ok ? 'Success' : 'Failed');
+                                    if (!ok) valid = false;
                                 });
+                                if (!valid) return retry();
                                 br_key_checked_before_send = 2;
-                                jQuery('.account_key_send .button[type="submit"]').html('Saving keys <i class="fa fa-refresh fa-spin"></i>');
-                                jQuery('.account_key_send').trigger('submit');
+                                button.html('Saving keys <i class="fa fa-refresh fa-spin"></i>');
+                                form.trigger('submit');
                             },
                             dataType: 'json'
                         });
                     }
                 });
             </script>
-			<style>.notice:not(.berocket_admin_notice){display:none!important;}</style>
             <?php
         }
 
@@ -1090,6 +1194,7 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
                 $license_key_name = ( is_array($check_plugin_activation) && ! empty($check_plugin_activation['license']) ? $check_plugin_activation['license'] : 'paid' );
                 $plugin_data = BeRocket_Framework::get_product_data_berocket($plugin[ 'id' ]);
                 $plugin_licenses = apply_filters('brfr_plugin_get_licenses_current_id_' . $plugin[ 'id' ], array('free'));
+                $key = '';
                 if ( ! empty( self::$key ) && strlen( self::$key ) == 40 ) {
                     $key = self::$key;
                 }
@@ -1183,12 +1288,7 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
         }
 
         public static function get_options() {
-            if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
-                require_once( ABSPATH . '/wp-admin/includes/plugin.php' );
-            }
-
-            $multisite = (is_multisite() && is_plugin_active_for_network( plugin_basename( __FILE__ ) ) );
-            $options = BeRocket_Framework::get_global_option($multisite);
+            $options = BeRocket_Framework::get_global_option(self::uses_network_options());
 
             if( empty($options) || ! is_array($options) ) {
                 $options = array();
@@ -1197,13 +1297,9 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             return $options;
         }
 
-        public static function set_options( $options ) {
-            if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
-                require_once( ABSPATH . '/wp-admin/includes/plugin.php' );
-            }
-
-            $options = self::restore_keys($options);
-            $multisite = ( is_multisite() && is_plugin_active_for_network( plugin_basename( __FILE__ ) ) );
+        public static function set_options( $options, $multisite = null ) {
+            $multisite = $multisite ?? self::uses_network_options();
+            $options = self::restore_keys($options, BeRocket_Framework::get_global_option($multisite));
             BeRocket_Framework::save_global_option($options, $multisite);
             if ( $multisite ) {
                 delete_site_transient('br_plugin_activation');
@@ -1213,6 +1309,23 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             delete_transient('berocket_plugin_paid_info');
             self::update_check_set('');
             delete_site_transient( 'update_plugins' );
+        }
+        private static function uses_network_options() {
+            if ( ! is_multisite() ) {
+                return false;
+            }
+            if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
+                require_once ABSPATH . '/wp-admin/includes/plugin.php';
+            }
+            return is_plugin_active_for_network(plugin_basename(__FILE__));
+        }
+        private static function can_test_account_keys($network) {
+            // admin-ajax.php is not a network screen. The nonce and capability must match the form.
+            if ($network) {
+                return is_multisite() && current_user_can('manage_network_options');
+            }
+            return current_user_can('manage_options')
+                && ( ! self::uses_network_options() || current_user_can('manage_network_options') );
         }
         public static function admin_notice_is_display_notice($display_notice, $item, $search_data) {
             if( ! $display_notice ) {
@@ -1403,14 +1516,24 @@ if ( ! class_exists( 'BeRocket_updater' ) ) {
             }
             return $key;
         }
-        public static function restore_keys($options) {
-            $options_old = self::get_options();
-            if( ! empty($options['account_key']) && strpos($options['account_key'], '**') !== false && ! empty($options_old['account_key']) ) {
+        public static function restore_keys($options, $options_old = null) {
+            $options_old = $options_old ?? self::get_options();
+            if( ! is_array($options) ) {
+                return $options_old;
+            }
+            if( array_key_exists('account_key', $options) && ! is_string($options['account_key']) ) {
+                $options['account_key'] = $options_old['account_key'] ?? '';
+            } elseif( ! empty($options['account_key']) && strpos($options['account_key'], '**') !== false && ! empty($options_old['account_key']) ) {
                 $options['account_key'] = $options_old['account_key'];
+            }
+            if( array_key_exists('plugin_key', $options) && ! is_array($options['plugin_key']) ) {
+                $options['plugin_key'] = $options_old['plugin_key'] ?? array();
             }
             if( ! empty($options['plugin_key']) && is_array($options['plugin_key']) ) {
                 foreach($options['plugin_key'] as $plugin_id => $plugin_key) {
-                    if( ! empty($plugin_key) && strpos($plugin_key, '**') !== false && ! empty($options_old['plugin_key']) && ! empty($options_old['plugin_key'][$plugin_id]) ) {
+                    if( ! is_string($plugin_key) ) {
+                        $options['plugin_key'][$plugin_id] = $options_old['plugin_key'][$plugin_id] ?? '';
+                    } elseif( ! empty($plugin_key) && strpos($plugin_key, '**') !== false && ! empty($options_old['plugin_key'][$plugin_id]) ) {
                         $options['plugin_key'][$plugin_id] = $options_old['plugin_key'][$plugin_id];
                     }
                 }
