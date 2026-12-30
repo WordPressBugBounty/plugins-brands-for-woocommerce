@@ -40,8 +40,8 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
     include_once( ABSPATH . 'wp-admin/includes/plugin.php' );
     load_plugin_textdomain('BeRocket_domain', false, dirname( plugin_basename( __FILE__ ) ) . '/languages/');
     class BeRocket_Framework {
-        public static $framework_version = '3.2.2';
-        public $plugin_framework_version = '3.2.2';
+        public static $framework_version = '3.2.3';
+        public $plugin_framework_version = '3.2.3';
         public $licenses_current = array('free');
         public static $settings_name = '';
         public $addons;
@@ -715,7 +715,7 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
         public function admin_settings( $tabs_info = array(), $data = array() ) {
             $setup_style = func_get_args();
             $setup_style = (empty($setup_style[2]) || ! is_array($setup_style[2]) ? array() : $setup_style[2]);
-            $setup_style['settings_url'] = admin_url( 'admin.php?page=' . $this->cc->values[ 'option_page' ] );
+            $setup_style['settings_url'] = admin_url( 'admin.php?page=' . rawurlencode( $this->cc->values['option_page'] ) );
             $setup_style['ui_version'] = $this->settings_ui_version();
             $this->display_admin_settings($tabs_info, $data, $setup_style);
         }
@@ -729,9 +729,17 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
          */
         public function display_admin_settings( $tabs_info = array(), $data = array(), $setup_style = array() ) {
 			$plugin_info = get_plugin_data( $this->cc->info[ 'plugin_file' ] );
-            global $wp;
-            $settings_url = add_query_arg( array() );
-            $settings_url = esc_url_raw($settings_url);
+            // Build tab URLs from the editor or plugin context, never the incoming query string.
+            if ( empty( $setup_style['settings_url'] ) || ! is_string( $setup_style['settings_url'] ) ) {
+                $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+                if ( $screen && 'post' === $screen->base && ! empty( $screen->post_type ) ) {
+                    $edit_url = 'add' === $screen->action ? '' : get_edit_post_link( 0, 'raw' );
+                    $setup_style['settings_url'] = $edit_url ?: admin_url( 'post-new.php?post_type=' . sanitize_key( $screen->post_type ) );
+                } else {
+                    $page = $this->cc->values['option_page'] ?? '';
+                    $setup_style['settings_url'] = admin_url( 'admin.php' . ( $page === '' ? '' : '?page=' . rawurlencode( $page ) ) );
+                }
+            }
             $ui_version = $setup_style['ui_version'] ?? 1;
             if ( ! isset( $setup_style['ui_version'] ) && ! empty( $setup_style['hide_form'] )
                 && self::post_editor_settings_plugin() === $this->cc ) {
@@ -739,7 +747,6 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
             }
             $is_settings_v2 = $ui_version === 2;
             $def_setup_style = array(
-                'settings_url'    => $settings_url,
                 'use_filters_hook' => true,
                 'hide_header' => false,
                 'hide_header_links' => false,
@@ -763,42 +770,40 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
                 $title     = '';
                 $options   = $setup_style['options'];
 
-                $selected_tab = false;
-                if( ! empty($_GET['tab']) ) {
+                $selected_tab = null;
+                if ( ! empty( $_GET['tab'] ) && is_string( $_GET['tab'] ) ) {
                     foreach ( $tabs_info as $tab_name => $tab_info ) {
-                        if( sanitize_title( $tab_name ) == $_GET['tab'] ) {
-                            $selected_tab = true;
+                        if ( sanitize_title( $tab_name ) === $_GET['tab'] ) {
+                            $selected_tab = $_GET['tab'];
+                            break;
                         }
                     }
                 }
 
                 foreach ( $tabs_info as $tab_name => $tab_info ) {
-                    if( isset($tab_info['name']) ) {
-                        $display_name = $tab_info['name'];
-                    } else {
-                        $display_name = $tab_name;
-                    }
-                    $is_active_tab = $selected_tab ? sanitize_title( $tab_name ) == $_GET['tab'] : $is_first;
-                    $page_menu .= '<li>';
-
-                    $page_menu .= '<a href="' . ( empty($tab_info['link']) ? add_query_arg('tab', sanitize_title( $tab_name ), $setup_style['settings_url']) : $tab_info['link'] ) . 
-                                  '" class="' . ( empty($tab_info['priority']) ? 'default' : $tab_info['priority'] ) . 
-                                  ( empty($tab_info['link']) ? '' : ' redirect_link' ) . 
-                                  ( $is_active_tab ? ' active' : '' ) . '"' .
-                                  ( $is_settings_v2 && $is_active_tab ? ' aria-current="page"' : '' ) .
-                                  ' data-block="' . ( empty($tab_info['link']) ? 'berocket_framework_menu_' . sanitize_title( $tab_name ) : 'redirect_link' ) . '">';
-                    $tab_icon = $tab_info['icon']
-                        ? '<span class="fa fa-' . $tab_info['icon'] . '"' . ( $is_settings_v2 ? ' aria-hidden="true"' : '' ) . '></span>'
+                    $tab_slug = sanitize_title( $tab_name );
+                    $is_active_tab = $selected_tab === null ? $is_first : $tab_slug === $selected_tab;
+                    $is_redirect = ! empty( $tab_info['link'] );
+                    $tab_url = $is_redirect ? $tab_info['link'] : add_query_arg( 'tab', $tab_slug, $setup_style['settings_url'] );
+                    $tab_class = ( empty( $tab_info['priority'] ) ? 'default' : $tab_info['priority'] )
+                        . ( $is_redirect ? ' redirect_link' : '' ) . ( $is_active_tab ? ' active' : '' );
+                    $block = $is_redirect ? 'redirect_link' : 'berocket_framework_menu_' . $tab_slug;
+                    $page_menu .= '<li><a href="' . esc_url( $tab_url ) . '" class="' . esc_attr( $tab_class ) . '"'
+                        . ( $is_settings_v2 && $is_active_tab ? ' aria-current="page"' : '' )
+                        . ' data-block="' . esc_attr( $block ) . '">';
+                    $tab_icon = ! empty( $tab_info['icon'] )
+                        ? '<span class="' . esc_attr( 'fa fa-' . $tab_info['icon'] ) . '"' . ( $is_settings_v2 ? ' aria-hidden="true"' : '' ) . '></span>'
                         : '';
+                    $display_name = esc_html( $tab_info['name'] ?? $tab_name );
                     $page_menu .= $tab_icon . $display_name;
-                    if ( $is_settings_v2 && ! empty( $tab_info['link'] ) ) {
+                    if ( $is_settings_v2 && $is_redirect ) {
                         $page_menu .= '<span class="dashicons dashicons-external br-settings-v2-link-icon" aria-hidden="true"></span>';
                     }
                     $page_menu .= '</a>';
 
                     $page_menu .= '</li>';
 
-                    if ( ($selected_tab && sanitize_title( $tab_name ) == $_GET['tab'] ) || ( ! $selected_tab && $is_first ) ) {
+                    if ( $is_active_tab ) {
                         $title .= $tab_icon . $display_name;
                     }
 
@@ -816,8 +821,11 @@ if( ! class_exists( 'BeRocket_Framework' ) ) {
                 $page_content = '';
 
                 foreach ( $data as $tab_name => $tab_content ) {
-                    $page_content .= '<div class="nav-block berocket_framework_menu_' . sanitize_title( $tab_name ) . '-block ' . ( $selected_tab ? ( sanitize_title( $tab_name ) == $_GET['tab'] ? ' nav-block-active' : '' ) : ( $is_first ? ' nav-block-active' : '' )  ) . '">';
-                    $page_content .= '<table class="framework-form-table berocket_framework_menu_' . sanitize_title( $tab_name ) . '">';
+                    $tab_slug = sanitize_title( $tab_name );
+                    $is_active_tab = $selected_tab === null ? $is_first : $tab_slug === $selected_tab;
+                    $block = 'berocket_framework_menu_' . $tab_slug;
+                    $page_content .= '<div class="' . esc_attr( 'nav-block ' . $block . '-block' . ( $is_active_tab ? ' nav-block-active' : '' ) ) . '">';
+                    $page_content .= '<table class="' . esc_attr( 'framework-form-table ' . $block ) . '">';
                     if ( $is_settings_v2 ) {
                         $page_content .= '<colgroup class="br-settings-v2-columns"><col class="br-settings-v2-label-column"><col></colgroup>';
                     }

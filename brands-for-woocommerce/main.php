@@ -184,6 +184,7 @@ class BeRocket_product_brand extends BeRocket_Framework {
             // WooCommerce handles its own assignments, CSV columns, archives and permalinks.
             if ( self::uses_custom_taxonomy() ) {
                 add_action( 'init', array( $this, 'register_taxonomy' ) );
+                add_filter( 'woocommerce_structured_data_product', array( $this, 'add_brand_structured_data' ), 99, 2 );
                 add_action ( "woocommerce_duplicate_product", array ( $this, 'woocommerce_duplicate_product' ), 10, 2 );
 
                 add_filter( 'woocommerce_product_export_product_default_columns', array ( $this, 'brand_product_export_column_names' ) );
@@ -268,6 +269,39 @@ class BeRocket_product_brand extends BeRocket_Framework {
         }
         $attachment_id = absint( get_term_meta( $term_id, 'thumbnail_id', true ) );
         return $attachment_id ? (string) wp_get_attachment_image_url( $attachment_id, 'full' ) : '';
+    }
+
+    /**
+     * Supply the first custom brand when WooCommerce or another plugin hasn't provided one.
+     */
+    public function add_brand_structured_data( $markup, $product = null ) {
+        if ( ! is_array( $markup ) || array_key_exists( 'brand', $markup ) || ! ( $product instanceof WC_Product ) ) {
+            return $markup;
+        }
+
+        $product_id = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
+        if ( ! $product_id ) {
+            return $markup;
+        }
+
+        $terms = get_the_terms( $product_id, self::$taxonomy_name );
+        if ( ! is_array( $terms ) || ! $terms ) {
+            return $markup;
+        }
+
+        $brand = reset( $terms );
+        $markup['brand'] = array(
+            '@type' => 'Brand',
+            'name'  => html_entity_decode( $brand->name, ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
+        );
+        $logo = self::thumbnail_url( $brand->term_id );
+        if ( is_string( $logo ) && preg_match( '~^https?://~i', $logo ) ) {
+            $logo = esc_url_raw( $logo, array( 'http', 'https' ) );
+            if ( $logo ) {
+                $markup['brand']['logo'] = $logo;
+            }
+        }
+        return $markup;
     }
 
     public function configure_native_display() {
